@@ -142,6 +142,7 @@ class PlaybackService : Service() {
     fun setSleepTimer(durationMs: Long) {
         require(durationMs > 0) { "Sleep timer duration must be positive." }
         timerHandler.removeCallbacks(sleepTimer)
+        if (sleepTimerDeadlineMs != null) player.volume = sleepTimerStartVolume
         sleepAtTrackEnd = false
         sleepTimerStartVolume = player.volume
         sleepTimerFadeDurationMs = minOf(SLEEP_TIMER_FADE_DURATION_MS, durationMs)
