@@ -46,4 +46,13 @@ interface MediaDao {
 
     @Query("UPDATE media_library SET playCount = playCount + 1, lastPlayed = :playedAt WHERE id = :id")
     suspend fun markAsPlayed(id: String, playedAt: Long)
+
+    @Query("SELECT * FROM playback_bookmarks WHERE mediaId = :mediaId ORDER BY positionMs")
+    suspend fun getBookmarks(mediaId: String): List<PlaybackBookmark>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addBookmark(bookmark: PlaybackBookmark): Long
+
+    @Query("DELETE FROM playback_bookmarks WHERE id = :id")
+    suspend fun deleteBookmark(id: Long)
 }

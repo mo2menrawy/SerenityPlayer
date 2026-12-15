@@ -12,6 +12,7 @@ import android.os.IBinder
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import android.support.v4.media.MediaMetadataCompat
@@ -38,8 +39,22 @@ class PlaybackService : Service() {
     private lateinit var wakeLock: PowerManager.WakeLock
     private val timerHandler = Handler(Looper.getMainLooper())
     private var sleepAtTrackEnd = false
-    private val sleepTimer = Runnable {
-        player.pause()
+    private var sleepTimerDeadlineMs: Long? = null
+    private var sleepTimerFadeDurationMs = 0L
+    private var sleepTimerStartVolume = 1f
+    private val sleepTimer = object : Runnable {
+        override fun run() {
+            val remaining = (sleepTimerDeadlineMs ?: return) - SystemClock.elapsedRealtime()
+            if (remaining <= 0) {
+                player.pause()
+                player.volume = sleepTimerStartVolume
+                sleepTimerDeadlineMs = null
+            } else {
+                val fadeFraction = (remaining.toFloat() / sleepTimerFadeDurationMs).coerceIn(0f, 1f)
+                player.volume = sleepTimerStartVolume * fadeFraction
+                timerHandler.postDelayed(this, SLEEP_TIMER_UPDATE_INTERVAL_MS)
+            }
+        }
     }
 
     override fun onCreate() {
@@ -75,6 +90,13 @@ class PlaybackService : Service() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 updateMetadata()
                 if (sleepAtTrackEnd && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    sleepAtTrackEnd = false
+                    setSleepTimer(SLEEP_TIMER_FADE_DURATION_MS)
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (sleepAtTrackEnd && playbackState == Player.STATE_ENDED) {
                     sleepAtTrackEnd = false
                     player.pause()
                 }
@@ -118,19 +140,35 @@ class PlaybackService : Service() {
     }
 
     fun setSleepTimer(durationMs: Long) {
+        require(durationMs > 0) { "Sleep timer duration must be positive." }
         timerHandler.removeCallbacks(sleepTimer)
         sleepAtTrackEnd = false
-        timerHandler.postDelayed(sleepTimer, durationMs)
+        sleepTimerStartVolume = player.volume
+        sleepTimerFadeDurationMs = minOf(SLEEP_TIMER_FADE_DURATION_MS, durationMs)
+        sleepTimerDeadlineMs = SystemClock.elapsedRealtime() + durationMs
+        timerHandler.postDelayed(
+            sleepTimer,
+            (durationMs - sleepTimerFadeDurationMs).coerceAtLeast(0)
+        )
     }
 
     fun setSleepTimerEndOfTrack() {
         timerHandler.removeCallbacks(sleepTimer)
+        sleepTimerDeadlineMs = null
+        player.volume = sleepTimerStartVolume
         sleepAtTrackEnd = true
     }
 
     fun cancelSleepTimer() {
         timerHandler.removeCallbacks(sleepTimer)
+        sleepTimerDeadlineMs = null
+        player.volume = sleepTimerStartVolume
         sleepAtTrackEnd = false
+    }
+
+    fun getSleepTimerRemainingMs(): Long {
+        val deadline = sleepTimerDeadlineMs ?: return 0L
+        return (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0)
     }
 
     private fun updateMetadata(item: MediaEntity? = null) {
@@ -261,5 +299,7 @@ class PlaybackService : Service() {
         const val ACTION_PREVIOUS = "com.serenity.player.PREVIOUS"
         private const val CHANNEL_ID = "serenity_playback"
         private const val NOTIFICATION_ID = 41
+        private const val SLEEP_TIMER_FADE_DURATION_MS = 10_000L
+        private const val SLEEP_TIMER_UPDATE_INTERVAL_MS = 200L
     }
 }

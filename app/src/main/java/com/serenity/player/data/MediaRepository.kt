@@ -20,6 +20,16 @@ class MediaRepository(
     suspend fun updatePlaybackPosition(id: String, position: Long) =
         dao.updatePlaybackPosition(id, position)
     suspend fun markAsPlayed(id: String) = dao.markAsPlayed(id, System.currentTimeMillis())
+    suspend fun getBookmarks(mediaId: String): List<PlaybackBookmark> = dao.getBookmarks(mediaId)
+    suspend fun addBookmark(mediaId: String, title: String, positionMs: Long): Long =
+        dao.addBookmark(
+            PlaybackBookmark(
+                mediaId = mediaId,
+                title = title,
+                positionMs = positionMs
+            )
+        )
+    suspend fun deleteBookmark(id: Long) = dao.deleteBookmark(id)
 
     suspend fun scanMediaLibrary(): List<MediaEntity> = withContext(Dispatchers.IO) {
         val projection = mutableListOf(

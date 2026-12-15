@@ -52,6 +52,16 @@
     <string name="ready_to_play">Ready to play</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
+    <string name="add_bookmark">Add bookmark</string>
+    <string name="bookmarks">Bookmarks</string>
+    <string name="bookmarks_count">%1$d bookmarks</string>
+    <string name="bookmark_saved">Bookmark saved</string>
+    <string name="no_bookmarks">No bookmarks yet.</string>
+    <string name="delete_bookmark">Delete bookmark</string>
+    <string name="close">Close</string>
+    <string name="sleep_5">Sleep 5 min</string>
+    <string name="sleep_30">Sleep 30 min</string>
+    <string name="sleep_timer_remaining">Fading out in %1$s</string>
     <plurals name="tracks_count">
         <item quantity="one">%d track</item>
         <item quantity="other">%d tracks</item>

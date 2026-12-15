@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.horizontalScroll
@@ -33,6 +34,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -44,6 +47,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -51,14 +55,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.AssistChip
@@ -95,6 +100,7 @@ import com.google.android.exoplayer2.PlaybackParameters
 import com.google.android.exoplayer2.Player
 import com.serenity.player.data.MediaEntity
 import com.serenity.player.data.MediaRepository
+import com.serenity.player.data.PlaybackBookmark
 import com.serenity.player.playback.PlaybackService
 import com.serenity.player.util.withAppLocale
 import kotlinx.coroutines.delay
@@ -206,6 +212,9 @@ private fun SerenityApp(
     var searchActive by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var isScanning by remember { mutableStateOf(false) }
+    var bookmarks by remember { mutableStateOf<List<PlaybackBookmark>>(emptyList()) }
+    var showBookmarksDialog by remember { mutableStateOf(false) }
+    var sleepTimerRemainingMs by remember { mutableStateOf(0L) }
     var position by remember { mutableFloatStateOf(0f) }
     var duration by remember { mutableFloatStateOf(0f) }
     var showNowPlaying by remember { mutableStateOf(false) }
@@ -254,6 +263,16 @@ private fun SerenityApp(
             }
         }
     }
+    val addCurrentBookmark = {
+        val track = currentTrack
+        if (track != null) {
+            scope.launch {
+                repository.addBookmark(track.id, track.displayTitle, player?.currentPosition ?: 0L)
+                bookmarks = repository.getBookmarks(track.id)
+                snackbarHostState.showSnackbar(context.getString(R.string.bookmark_saved))
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         reload("")
@@ -290,6 +309,15 @@ private fun SerenityApp(
                 }
             }
             delay(5_000)
+        }
+    }
+    LaunchedEffect(currentTrack?.id) {
+        bookmarks = currentTrack?.let { repository.getBookmarks(it.id) }.orEmpty()
+    }
+    LaunchedEffect(service) {
+        while (true) {
+            sleepTimerRemainingMs = service?.getSleepTimerRemainingMs() ?: 0L
+            delay(1_000)
         }
     }
 
@@ -409,9 +437,13 @@ private fun SerenityApp(
                         }
                         player?.setPlaybackParameters(PlaybackParameters(playbackSpeed))
                     },
-                    onSleep15 = { service?.setSleepTimer(15 * 60 * 1_000L) },
+                    onSleepTimer = { durationMs -> service?.setSleepTimer(durationMs) },
                     onSleepEndOfTrack = { service?.setSleepTimerEndOfTrack() },
-                    onCancelSleepTimer = { service?.cancelSleepTimer() }
+                    onCancelSleepTimer = { service?.cancelSleepTimer() },
+                    sleepTimerRemainingMs = sleepTimerRemainingMs,
+                    bookmarkCount = bookmarks.size,
+                    onAddBookmark = addCurrentBookmark,
+                    onShowBookmarks = { showBookmarksDialog = true }
                 )
             } else when (screen) {
                 Screen.LIBRARY, Screen.PODCASTS -> {
@@ -565,7 +597,72 @@ private fun SerenityApp(
                 }
             }
         }
+        if (showBookmarksDialog) {
+            BookmarkDialog(
+                bookmarks = bookmarks,
+                onDismiss = { showBookmarksDialog = false },
+                onSeek = { bookmark ->
+                    player?.seekTo(bookmark.positionMs)
+                    showBookmarksDialog = false
+                },
+                onDelete = { bookmark ->
+                    scope.launch {
+                        repository.deleteBookmark(bookmark.id)
+                        bookmarks = currentTrack?.let { repository.getBookmarks(it.id) }.orEmpty()
+                    }
+                }
+            )
+        }
     }
+}
+
+@Composable
+private fun BookmarkDialog(
+    bookmarks: List<PlaybackBookmark>,
+    onDismiss: () -> Unit,
+    onSeek: (PlaybackBookmark) -> Unit,
+    onDelete: (PlaybackBookmark) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.bookmarks)) },
+        text = {
+            if (bookmarks.isEmpty()) {
+                Text(stringResource(R.string.no_bookmarks))
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    itemsIndexed(bookmarks, key = { _, bookmark -> bookmark.id }) { _, bookmark ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                modifier = Modifier.weight(1f),
+                                onClick = { onSeek(bookmark) }
+                            ) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text(bookmark.title, maxLines = 1)
+                                    Text(
+                                        formatTime(bookmark.positionMs),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { onDelete(bookmark) }) {
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = stringResource(R.string.delete_bookmark)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+        }
+    )
 }
 
 @Composable
@@ -690,9 +787,13 @@ private fun NowPlaying(
     onRepeat: () -> Unit,
     speed: Float,
     onSpeed: () -> Unit,
-    onSleep15: () -> Unit,
+    onSleepTimer: (Long) -> Unit,
     onSleepEndOfTrack: () -> Unit,
-    onCancelSleepTimer: () -> Unit
+    onCancelSleepTimer: () -> Unit,
+    sleepTimerRemainingMs: Long,
+    bookmarkCount: Int,
+    onAddBookmark: () -> Unit,
+    onShowBookmarks: () -> Unit
 ) {
     var seeking by remember { mutableStateOf(false) }
     var seekPreview by remember { mutableFloatStateOf(position) }
@@ -768,9 +869,30 @@ private fun NowPlaying(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Button(onClick = onSleep15) { Text(stringResource(R.string.sleep_15)) }
+            Button(onClick = onAddBookmark, enabled = track != null) {
+                Icon(Icons.Default.Bookmark, contentDescription = null)
+                Text(stringResource(R.string.add_bookmark))
+            }
+            Button(onClick = onShowBookmarks, enabled = bookmarkCount > 0) {
+                Text(stringResource(R.string.bookmarks_count, bookmarkCount))
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(onClick = { onSleepTimer(5 * 60_000L) }) { Text(stringResource(R.string.sleep_5)) }
+            Button(onClick = { onSleepTimer(15 * 60_000L) }) { Text(stringResource(R.string.sleep_15)) }
+            Button(onClick = { onSleepTimer(30 * 60_000L) }) { Text(stringResource(R.string.sleep_30)) }
             Button(onClick = onSleepEndOfTrack) { Text(stringResource(R.string.end_of_track)) }
             Button(onClick = onCancelSleepTimer) { Text(stringResource(R.string.cancel_timer)) }
+        }
+        if (sleepTimerRemainingMs > 0) {
+            Text(
+                stringResource(R.string.sleep_timer_remaining, formatTime(sleepTimerRemainingMs)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

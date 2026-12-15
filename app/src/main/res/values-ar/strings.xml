@@ -52,6 +52,16 @@
     <string name="ready_to_play">جاهز للتشغيل</string>
     <string name="play">تشغيل</string>
     <string name="pause">إيقاف مؤقت</string>
+    <string name="add_bookmark">إضافة علامة مرجعية</string>
+    <string name="bookmarks">العلامات المرجعية</string>
+    <string name="bookmarks_count">%1$d علامات</string>
+    <string name="bookmark_saved">تم حفظ العلامة</string>
+    <string name="no_bookmarks">لا توجد علامات مرجعية بعد.</string>
+    <string name="delete_bookmark">حذف العلامة المرجعية</string>
+    <string name="close">إغلاق</string>
+    <string name="sleep_5">مؤقت ٥ دقائق</string>
+    <string name="sleep_30">مؤقت ٣٠ دقيقة</string>
+    <string name="sleep_timer_remaining">تخفيض الصوت خلال %1$s</string>
     <plurals name="tracks_count">
         <item quantity="zero">لا توجد مقاطع</item>
         <item quantity="one">مقطع واحد</item>
