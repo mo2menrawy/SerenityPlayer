@@ -22,6 +22,7 @@ import com.google.android.exoplayer2.ExoPlayer
 import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
 import com.serenity.player.MainActivity
+import com.serenity.player.R
 import com.serenity.player.data.MediaEntity
 import com.serenity.player.util.withAppLocale
 
