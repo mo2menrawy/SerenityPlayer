@@ -56,6 +56,19 @@ class PlaybackService : Service() {
             }
         }
     }
+    private val sleepEndTrackWatcher = object : Runnable {
+        override fun run() {
+            if (!sleepAtTrackEnd) return
+            val duration = player.duration
+            val remaining = duration - player.currentPosition
+            if (duration > 0 && remaining in 1..SLEEP_TIMER_FADE_DURATION_MS) {
+                sleepAtTrackEnd = false
+                setSleepTimer(remaining)
+            } else if (player.playbackState != Player.STATE_ENDED) {
+                timerHandler.postDelayed(this, SLEEP_TIMER_UPDATE_INTERVAL_MS)
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -91,14 +104,15 @@ class PlaybackService : Service() {
                 updateMetadata()
                 if (sleepAtTrackEnd && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
                     sleepAtTrackEnd = false
-                    setSleepTimer(SLEEP_TIMER_FADE_DURATION_MS)
+                    timerHandler.removeCallbacks(sleepEndTrackWatcher)
+                    player.pause()
                 }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (sleepAtTrackEnd && playbackState == Player.STATE_ENDED) {
                     sleepAtTrackEnd = false
-                    player.pause()
+                    timerHandler.removeCallbacks(sleepEndTrackWatcher)
                 }
             }
 
@@ -142,6 +156,7 @@ class PlaybackService : Service() {
     fun setSleepTimer(durationMs: Long) {
         require(durationMs > 0) { "Sleep timer duration must be positive." }
         timerHandler.removeCallbacks(sleepTimer)
+        timerHandler.removeCallbacks(sleepEndTrackWatcher)
         if (sleepTimerDeadlineMs != null) player.volume = sleepTimerStartVolume
         sleepAtTrackEnd = false
         sleepTimerStartVolume = player.volume
@@ -155,13 +170,16 @@ class PlaybackService : Service() {
 
     fun setSleepTimerEndOfTrack() {
         timerHandler.removeCallbacks(sleepTimer)
+        timerHandler.removeCallbacks(sleepEndTrackWatcher)
         sleepTimerDeadlineMs = null
         player.volume = sleepTimerStartVolume
         sleepAtTrackEnd = true
+        timerHandler.post(sleepEndTrackWatcher)
     }
 
     fun cancelSleepTimer() {
         timerHandler.removeCallbacks(sleepTimer)
+        timerHandler.removeCallbacks(sleepEndTrackWatcher)
         sleepTimerDeadlineMs = null
         player.volume = sleepTimerStartVolume
         sleepAtTrackEnd = false
@@ -288,6 +306,7 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         timerHandler.removeCallbacks(sleepTimer)
+        timerHandler.removeCallbacks(sleepEndTrackWatcher)
         if (::wakeLock.isInitialized && wakeLock.isHeld) wakeLock.release()
         player.release()
         mediaSession.release()
