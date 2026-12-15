@@ -23,6 +23,7 @@ import com.google.android.exoplayer2.MediaItem
 import com.google.android.exoplayer2.Player
 import com.serenity.player.MainActivity
 import com.serenity.player.data.MediaEntity
+import com.serenity.player.util.withAppLocale
 
 class PlaybackService : Service() {
     inner class LocalBinder : Binder() {
@@ -90,6 +91,7 @@ class PlaybackService : Service() {
 
     fun playQueue(items: List<MediaEntity>, startIndex: Int) {
         if (items.isEmpty() || startIndex !in items.indices) return
+        val localizedResources = withAppLocale()
         val mediaItems = items.map { item ->
             MediaItem.Builder()
                 .setMediaId(item.id)
@@ -97,7 +99,7 @@ class PlaybackService : Service() {
                 .setMediaMetadata(
                     com.google.android.exoplayer2.MediaMetadata.Builder()
                         .setTitle(item.displayTitle)
-                        .setArtist(item.displayArtist)
+                        .setArtist(item.displayArtist.ifBlank { localizedResources.getString(R.string.unknown_artist) })
                         .setAlbumTitle(item.displayAlbum)
                         .build()
                 )
@@ -132,10 +134,19 @@ class PlaybackService : Service() {
 
     private fun updateMetadata(item: MediaEntity? = null) {
         val metadata = player.currentMediaItem?.mediaMetadata ?: return
+        val localizedResources = withAppLocale()
         mediaSession.setMetadata(
             MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, item?.displayTitle ?: metadata.title?.toString())
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, item?.displayArtist ?: metadata.artist?.toString())
+                .putString(
+                    MediaMetadataCompat.METADATA_KEY_TITLE,
+                    item?.displayTitle?.ifBlank { localizedResources.getString(R.string.nothing_playing) }
+                        ?: metadata.title?.toString()
+                )
+                .putString(
+                    MediaMetadataCompat.METADATA_KEY_ARTIST,
+                    item?.displayArtist?.ifBlank { localizedResources.getString(R.string.unknown_artist) }
+                        ?: metadata.artist?.toString()
+                )
                 .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, item?.duration ?: 0L)
                 .build()
         )
@@ -192,19 +203,21 @@ class PlaybackService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val metadata = player.currentMediaItem?.mediaMetadata
+        val localizedResources = withAppLocale()
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle(metadata?.title ?: "SerenityPlayer")
-            .setContentText(metadata?.artist ?: "Ready to play")
+            .setContentTitle(metadata?.title ?: localizedResources.getString(R.string.app_name))
+            .setContentText(metadata?.artist ?: localizedResources.getString(R.string.ready_to_play))
             .setContentIntent(openApp)
             .setOngoing(player.isPlaying)
-            .addAction(android.R.drawable.ic_media_previous, "Previous", previous)
+            .addAction(android.R.drawable.ic_media_previous, localizedResources.getString(R.string.previous), previous)
             .addAction(
                 if (player.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                if (player.isPlaying) "Pause" else "Play",
+                if (player.isPlaying) localizedResources.getString(R.string.pause)
+                else localizedResources.getString(R.string.play),
                 playPause
             )
-            .addAction(android.R.drawable.ic_media_next, "Next", next)
+            .addAction(android.R.drawable.ic_media_next, localizedResources.getString(R.string.next), next)
             .setStyle(
                 MediaStyle()
                     .setMediaSession(mediaSession.sessionToken)
@@ -217,7 +230,7 @@ class PlaybackService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Playback",
+                withAppLocale().getString(R.string.playback_notification_channel),
                 NotificationManager.IMPORTANCE_LOW
             )
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)

@@ -42,8 +42,8 @@ data class MediaEntity(
     val channels: Int = 0
 ) : Parcelable {
     val displayTitle: String get() = title.ifBlank { filePath.substringAfterLast('/') }
-    val displayArtist: String get() = artist?.takeIf(String::isNotBlank) ?: "Unknown artist"
-    val displayAlbum: String get() = album?.takeIf(String::isNotBlank) ?: "Unknown album"
+    val displayArtist: String get() = artist?.takeIf(String::isNotBlank) ?: ""
+    val displayAlbum: String get() = album?.takeIf(String::isNotBlank) ?: ""
     val isValidAudio: Boolean get() = filePath.startsWith("content://") && duration > 0
     val formattedDuration: String
         get() {

@@ -116,8 +116,7 @@ class MediaRepository(
                 rating = previous.rating
             )
         }
-        dao.upsertAll(mergedResults)
-        if (results.isEmpty()) dao.deleteAll() else dao.deleteMissing(results.map(MediaEntity::id))
+        dao.replaceLibrary(mergedResults)
         mergedResults
     }
 }

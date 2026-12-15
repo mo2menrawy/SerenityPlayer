@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.app.Activity
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -59,10 +61,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -71,13 +78,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import coil.compose.AsyncImage
 import com.google.android.exoplayer2.ExoPlayer
 import com.google.android.exoplayer2.PlaybackParameters
@@ -85,10 +96,16 @@ import com.google.android.exoplayer2.Player
 import com.serenity.player.data.MediaEntity
 import com.serenity.player.data.MediaRepository
 import com.serenity.player.playback.PlaybackService
+import com.serenity.player.util.withAppLocale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class Screen(val label: String) { LIBRARY("Library"), PODCASTS("Podcasts"), SETTINGS("Settings") }
+private enum class Screen(val labelRes: Int) {
+    LIBRARY(R.string.library),
+    PODCASTS(R.string.podcasts),
+    SETTINGS(R.string.settings)
+}
+private enum class LibraryFilterTab { ALL, FAVORITES, RECENT }
 private enum class ThemeMode { SYSTEM, DARK, LIGHT }
 private val accentColors = listOf(
     Color(0xFFB7A2FF), Color(0xFF78B7FF), Color(0xFFEC8FD0),
@@ -104,6 +121,10 @@ class MainActivity : ComponentActivity() {
             if (result[mediaPermission()] == true) permissionGrantedAction?.invoke()
             permissionGrantedAction = null
         }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.withAppLocale())
+    }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -122,7 +143,14 @@ class MainActivity : ComponentActivity() {
             SerenityApp(
                 repository = repository,
                 service = playbackService,
-                onNeedPermissions = ::requestMediaPermissions
+                onNeedPermissions = ::requestMediaPermissions,
+                onLanguageChanged = { language ->
+                    getSharedPreferences("serenity_settings", Context.MODE_PRIVATE)
+                        .edit()
+                        .putString("language", language)
+                        .apply()
+                    recreate()
+                }
             )
         }
     }
@@ -168,7 +196,8 @@ class MainActivity : ComponentActivity() {
 private fun SerenityApp(
     repository: MediaRepository,
     service: PlaybackService?,
-    onNeedPermissions: (() -> Unit) -> Unit
+    onNeedPermissions: (() -> Unit) -> Unit,
+    onLanguageChanged: (String) -> Unit
 ) {
     var screen by remember { mutableStateOf(Screen.LIBRARY) }
     var tracks by remember { mutableStateOf<List<MediaEntity>>(emptyList()) }
@@ -176,11 +205,13 @@ private fun SerenityApp(
     var query by remember { mutableStateOf("") }
     var searchActive by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
+    var isScanning by remember { mutableStateOf(false) }
     var position by remember { mutableFloatStateOf(0f) }
     var duration by remember { mutableFloatStateOf(0f) }
     var showNowPlaying by remember { mutableStateOf(false) }
     var selectedSort by remember { mutableIntStateOf(0) }
-    var favorites by remember { mutableStateOf(false) }
+    var showSortOptions by remember { mutableStateOf(false) }
+    var libraryFilter by remember { mutableStateOf(LibraryFilterTab.ALL) }
     var isShuffling by remember { mutableStateOf(false) }
     var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     var playbackSpeed by remember { mutableFloatStateOf(1f) }
@@ -210,12 +241,15 @@ private fun SerenityApp(
     val scanLibrary = {
         onNeedPermissions {
             scope.launch {
+                isScanning = true
                 try {
                     tracks = repository.scanMediaLibrary()
                 } catch (_: SecurityException) {
-                    snackbarHostState.showSnackbar("Allow audio access to scan your library.")
+                    snackbarHostState.showSnackbar(context.getString(R.string.allow_audio_access))
                 } catch (_: IllegalStateException) {
-                    snackbarHostState.showSnackbar("The device media library could not be read.")
+                    snackbarHostState.showSnackbar(context.getString(R.string.media_library_error))
+                } finally {
+                    isScanning = false
                 }
             }
         }
@@ -281,14 +315,25 @@ private fun SerenityApp(
         )
     }
     MaterialTheme(colorScheme = colors) {
+        val activityWindow = (context as? Activity)?.window
+        SideEffect {
+            activityWindow?.let { window ->
+                window.statusBarColor = colors.background.toArgb()
+                window.navigationBarColor = colors.background.toArgb()
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !useDarkTheme
+                    isAppearanceLightNavigationBars = !useDarkTheme
+                }
+            }
+        }
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
-                    title = { Text(if (showNowPlaying) "Now Playing" else "SerenityPlayer") },
+                    title = { Text(if (showNowPlaying) stringResource(R.string.now_playing) else stringResource(R.string.app_name)) },
                     actions = {
                         IconButton(onClick = { searchActive = !searchActive; if (!searchActive) query = "" }) {
-                            Icon(Icons.Default.Search, contentDescription = "Search")
+                            Icon(Icons.Default.Search, contentDescription = stringResource(R.string.search))
                         }
                     }
                 )
@@ -318,10 +363,10 @@ private fun SerenityApp(
                                             Screen.PODCASTS -> Icons.Default.Podcasts
                                             Screen.SETTINGS -> Icons.Default.Settings
                                         },
-                                        contentDescription = item.label
+                                        contentDescription = stringResource(item.labelRes)
                                     )
                                 },
-                                label = { Text(item.label) }
+                                label = { Text(stringResource(item.labelRes)) }
                             )
                         }
                     }
@@ -372,39 +417,106 @@ private fun SerenityApp(
                 Screen.LIBRARY, Screen.PODCASTS -> {
                     val filteredTracks = tracks
                         .filter { if (screen == Screen.PODCASTS) it.isPodcast else !it.isPodcast }
-                        .filter { !favorites || it.isFavorite }
+                        .filter {
+                            when (libraryFilter) {
+                                LibraryFilterTab.ALL -> true
+                                LibraryFilterTab.FAVORITES -> it.isFavorite
+                                LibraryFilterTab.RECENT -> it.lastPlayed > 0
+                            }
+                        }
                         .let { list ->
                             when (selectedSort) {
                                 1 -> list.sortedByDescending { it.title.lowercase() }
                                 2 -> list.sortedBy { it.artist.orEmpty().lowercase() }
                                 3 -> list.sortedByDescending { it.duration }
-                                else -> list
+                                else -> if (libraryFilter == LibraryFilterTab.RECENT) {
+                                    list.sortedByDescending { it.lastPlayed }
+                                } else {
+                                    list
+                                }
                             }
                         }
                     Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+                        if (isScanning) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (searchActive) {
                             OutlinedTextField(
                                 value = query,
                                 onValueChange = { query = it },
                                 modifier = Modifier.fillMaxWidth(),
-                                label = { Text("Search your library") },
+                                label = { Text(stringResource(R.string.search_library)) },
                                 singleLine = true
                             )
                         }
                         Row(
-                            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Button(onClick = { favorites = !favorites }) {
-                                Icon(Icons.Default.Favorite, contentDescription = null)
-                                Text(if (favorites) "Favorites" else "All tracks")
-                            }
-                            Button(onClick = { selectedSort = (selectedSort + 1) % 4 }) {
+                            FilterChip(
+                                selected = libraryFilter == LibraryFilterTab.ALL,
+                                onClick = { libraryFilter = LibraryFilterTab.ALL },
+                                label = { Text(stringResource(R.string.all_tracks)) }
+                            )
+                            FilterChip(
+                                selected = libraryFilter == LibraryFilterTab.FAVORITES,
+                                onClick = { libraryFilter = LibraryFilterTab.FAVORITES },
+                                label = { Text(stringResource(R.string.favorites)) },
+                                leadingIcon = { Icon(Icons.Default.Favorite, contentDescription = null) }
+                            )
+                            FilterChip(
+                                selected = libraryFilter == LibraryFilterTab.RECENT,
+                                onClick = { libraryFilter = LibraryFilterTab.RECENT },
+                                label = { Text(stringResource(R.string.recent)) }
+                            )
+                            Box {
+                                Button(onClick = { showSortOptions = true }) {
                                 Icon(Icons.Default.MoreHoriz, contentDescription = null)
-                                Text(listOf("Title", "Title ↓", "Artist", "Duration ↓")[selectedSort])
+                                Text(
+                                    stringResource(
+                                        listOf(
+                                            R.string.sort_title,
+                                            R.string.sort_title_desc,
+                                            R.string.sort_artist,
+                                            R.string.sort_duration
+                                        )[selectedSort]
+                                    )
+                                )
+                                }
+                                DropdownMenu(
+                                    expanded = showSortOptions,
+                                    onDismissRequest = { showSortOptions = false }
+                                ) {
+                                    listOf(
+                                        R.string.sort_title,
+                                        R.string.sort_title_desc,
+                                        R.string.sort_artist,
+                                        R.string.sort_duration
+                                    ).forEachIndexed { index, label ->
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(label)) },
+                                            onClick = {
+                                                selectedSort = index
+                                                showSortOptions = false
+                                            }
+                                        )
+                                    }
+                                }
                             }
-                            Button(onClick = scanLibrary) { Text("Scan") }
+                            AssistChip(
+                                onClick = scanLibrary,
+                                enabled = !isScanning,
+                                label = { Text(stringResource(R.string.scan)) }
+                            )
                         }
+                        Text(
+                            pluralStringResource(
+                                R.plurals.tracks_count,
+                                filteredTracks.size,
+                                filteredTracks.size
+                            ),
+                            modifier = Modifier.padding(bottom = 8.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         if (filteredTracks.isEmpty()) {
                             EmptyLibrary(onScan = scanLibrary)
                         } else {
@@ -446,7 +558,9 @@ private fun SerenityApp(
                         onAccentChanged = {
                             accentIndex = it
                             preferences.edit().putInt("accent_index", it).apply()
-                        }
+                        },
+                        language = preferences.getString("language", "en") ?: "en",
+                        onLanguageChanged = onLanguageChanged
                     )
                 }
             }
@@ -472,16 +586,31 @@ private fun TrackRow(track: MediaEntity, onClick: () -> Unit, onFavorite: () -> 
                     modifier = Modifier.size(44.dp)
                 )
             } else {
-                Icon(Icons.Default.Album, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Icon(
+                    Icons.Default.Album,
+                    contentDescription = null,
+                    modifier = Modifier.size(44.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(track.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                Text("${track.displayArtist} · ${track.formattedDuration}", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    track.displayTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                Text(
+                    "${track.displayArtist.ifBlank { stringResource(R.string.unknown_artist) }} · ${track.formattedDuration}",
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
             }
             IconButton(onClick = onFavorite) {
                 Icon(
                     Icons.Default.Favorite,
-                    contentDescription = "Toggle favorite",
+                    contentDescription = stringResource(R.string.toggle_favorite),
                     tint = if (track.isFavorite) MaterialTheme.colorScheme.primary else Color.Gray
                 )
             }
@@ -499,21 +628,46 @@ private fun MiniPlayer(
     onToggle: () -> Unit,
     onSeek: (Float) -> Unit
 ) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp)) {
+    var seeking by remember { mutableStateOf(false) }
+    var seekPreview by remember { mutableFloatStateOf(position) }
+    LaunchedEffect(position, seeking) {
+        if (!seeking) seekPreview = position
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         if (duration > 0) {
             Slider(
-                value = position.coerceIn(0f, duration),
-                onValueChange = onSeek,
+                value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
+                onValueChange = {
+                    seeking = true
+                    seekPreview = it
+                },
+                onValueChangeFinished = {
+                    onSeek(seekPreview)
+                    seeking = false
+                },
                 valueRange = 0f..duration
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onClick),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Column(Modifier.weight(1f)) {
-                Text(track.displayTitle, maxLines = 1, style = MaterialTheme.typography.titleSmall)
-                Text(track.displayArtist, maxLines = 1, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    track.displayTitle,
+                    maxLines = 1,
+                    style = MaterialTheme.typography.titleSmall,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                Text(
+                    track.displayArtist.ifBlank { stringResource(R.string.unknown_artist) },
+                    maxLines = 1,
+                    style = MaterialTheme.typography.bodySmall,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
             }
             IconButton(onClick = onToggle) {
-                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play or pause")
+                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = stringResource(R.string.play_pause))
             }
         }
     }
@@ -540,6 +694,11 @@ private fun NowPlaying(
     onSleepEndOfTrack: () -> Unit,
     onCancelSleepTimer: () -> Unit
 ) {
+    var seeking by remember { mutableStateOf(false) }
+    var seekPreview by remember { mutableFloatStateOf(position) }
+    LaunchedEffect(position, seeking) {
+        if (!seeking) seekPreview = position
+    }
     Column(
         Modifier.fillMaxSize()
             .padding(scaffoldPadding)
@@ -551,7 +710,7 @@ private fun NowPlaying(
         if (track?.artworkUri != null) {
             AsyncImage(
                 model = track.artworkUri,
-                contentDescription = "Album artwork",
+                contentDescription = stringResource(R.string.album_artwork),
                 modifier = Modifier.size(240.dp),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop
             )
@@ -559,43 +718,59 @@ private fun NowPlaying(
             Icon(Icons.Default.Album, contentDescription = null, modifier = Modifier.height(180.dp), tint = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(24.dp))
-        Text(track?.displayTitle ?: "Nothing playing", style = MaterialTheme.typography.headlineSmall)
-        Text(track?.displayArtist.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+        Text(track?.displayTitle ?: stringResource(R.string.nothing_playing), style = MaterialTheme.typography.headlineSmall)
+        Text(track?.displayArtist?.ifBlank { stringResource(R.string.unknown_artist) }.orEmpty(), style = MaterialTheme.typography.bodyLarge)
         Spacer(Modifier.height(24.dp))
         if (duration > 0) {
             Slider(
-                value = position.coerceIn(0f, duration),
-                onValueChange = onSeek,
+                value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
+                onValueChange = {
+                    seeking = true
+                    seekPreview = it
+                },
+                onValueChangeFinished = {
+                    onSeek(seekPreview)
+                    seeking = false
+                },
                 valueRange = 0f..duration
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatTime(position.toLong()))
+                Text(formatTime((if (seeking) seekPreview else position).toLong()))
                 Text(formatTime(duration.toLong()))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(30.dp)) {
-            IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, contentDescription = "Previous") }
+            IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.previous)) }
             IconButton(onClick = onToggle) {
-                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play or pause")
+                Icon(
+                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = stringResource(R.string.play_pause)
+                )
             }
-            IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, contentDescription = "Next") }
+            IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next)) }
         }
         Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onShuffle) { Text(if (shuffle) "Shuffle on" else "Shuffle") }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(onClick = onShuffle) { Text(stringResource(if (shuffle) R.string.shuffle_on else R.string.shuffle)) }
             Button(onClick = onRepeat) {
-                Text(when (repeatMode) {
-                    Player.REPEAT_MODE_ONE -> "Repeat one"
-                    Player.REPEAT_MODE_ALL -> "Repeat all"
-                    else -> "Repeat off"
-                })
+                Text(stringResource(when (repeatMode) {
+                    Player.REPEAT_MODE_ONE -> R.string.repeat_one
+                    Player.REPEAT_MODE_ALL -> R.string.repeat_all
+                    else -> R.string.repeat_off
+                }))
             }
             Button(onClick = onSpeed) { Text("${speed}x") }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onSleep15) { Text("Sleep 15m") }
-            Button(onClick = onSleepEndOfTrack) { Text("End of track") }
-            Button(onClick = onCancelSleepTimer) { Text("Cancel timer") }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(onClick = onSleep15) { Text(stringResource(R.string.sleep_15)) }
+            Button(onClick = onSleepEndOfTrack) { Text(stringResource(R.string.end_of_track)) }
+            Button(onClick = onCancelSleepTimer) { Text(stringResource(R.string.cancel_timer)) }
         }
     }
 }
@@ -609,10 +784,10 @@ private fun EmptyLibrary(onScan: () -> Unit) {
     ) {
         Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.height(12.dp))
-        Text("Your library is waiting")
-        Text("Scan this device to find audio files.", style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.empty_library_title))
+        Text(stringResource(R.string.empty_library_message), style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(12.dp))
-        Button(onClick = onScan) { Text("Scan device") }
+        Button(onClick = onScan) { Text(stringResource(R.string.scan_device)) }
     }
 }
 
@@ -624,23 +799,31 @@ private fun SettingsScreen(
     themeMode: ThemeMode,
     onThemeModeChanged: (ThemeMode) -> Unit,
     accentIndex: Int,
-    onAccentChanged: (Int) -> Unit
+    onAccentChanged: (Int) -> Unit,
+    language: String,
+    onLanguageChanged: (String) -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("Appearance", style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ThemeMode.entries.forEach { mode ->
                 FilterChip(
                     selected = themeMode == mode,
                     onClick = { onThemeModeChanged(mode) },
-                    label = { Text(mode.name.lowercase().replaceFirstChar(Char::uppercase)) }
+                    label = {
+                        Text(stringResource(when (mode) {
+                            ThemeMode.SYSTEM -> R.string.theme_system
+                            ThemeMode.DARK -> R.string.theme_dark
+                            ThemeMode.LIGHT -> R.string.theme_light
+                        }))
+                    }
                 )
             }
         }
-        Text("Accent color", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.accent_color), style = MaterialTheme.typography.titleMedium)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(accentColors) { index, color ->
                 FilterChip(
@@ -653,16 +836,29 @@ private fun SettingsScreen(
                 )
             }
         }
-        Text("Playback", style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = language == "en",
+                onClick = { onLanguageChanged("en") },
+                label = { Text(stringResource(R.string.language_english)) }
+            )
+            FilterChip(
+                selected = language == "ar",
+                onClick = { onLanguageChanged("ar") },
+                label = { Text(stringResource(R.string.language_arabic)) }
+            )
+        }
+        Text(stringResource(R.string.playback), style = MaterialTheme.typography.titleLarge)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Skip silence")
-                Text("Skip quiet sections in audio", style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.skip_silence))
+                Text(stringResource(R.string.skip_silence_summary), style = MaterialTheme.typography.bodySmall)
             }
             Switch(checked = silenceSkip, onCheckedChange = onSilenceSkipChanged)
         }
-        Button(onClick = onScan) { Text("Rescan library") }
-        Text("SerenityPlayer · Version 1.0", style = MaterialTheme.typography.bodySmall)
+        Button(onClick = onScan) { Text(stringResource(R.string.rescan_library)) }
+        Text(stringResource(R.string.about_version), style = MaterialTheme.typography.bodySmall)
     }
 }
 

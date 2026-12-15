@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 
 @Dao
 interface MediaDao {
@@ -28,11 +29,14 @@ interface MediaDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<MediaEntity>)
 
-    @Query("DELETE FROM media_library WHERE id NOT IN (:presentIds)")
-    suspend fun deleteMissing(presentIds: List<String>)
-
     @Query("DELETE FROM media_library")
     suspend fun deleteAll()
+
+    @Transaction
+    suspend fun replaceLibrary(items: List<MediaEntity>) {
+        deleteAll()
+        if (items.isNotEmpty()) upsertAll(items)
+    }
 
     @Query("UPDATE media_library SET isFavorite = NOT isFavorite WHERE id = :id")
     suspend fun toggleFavorite(id: String)
