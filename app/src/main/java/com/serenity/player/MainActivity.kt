@@ -14,6 +14,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Favorite
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Podcasts
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
@@ -114,7 +117,7 @@ private enum class Screen(val labelRes: Int) {
 private enum class LibraryFilterTab { ALL, FAVORITES, RECENT }
 private enum class ThemeMode { SYSTEM, DARK, LIGHT }
 private val accentColors = listOf(
-    Color(0xFFB7A2FF), Color(0xFF78B7FF), Color(0xFFEC8FD0),
+    Color(0xFFD4B16F), Color(0xFF78B7FF), Color(0xFFEC8FD0),
     Color(0xFFFFC46B), Color(0xFF75D6A4), Color(0xFF5FD5CE), Color(0xFFFF9278)
 )
 
@@ -331,15 +334,15 @@ private fun SerenityApp(
         darkColorScheme(
             primary = accent,
             secondary = Color(0xFF83D6C1),
-            background = Color(0xFF101116),
-            surface = Color(0xFF1B1D25)
+            background = Color(0xFF111613),
+            surface = Color(0xFF1C241F)
         )
     } else {
         lightColorScheme(
             primary = accent,
             secondary = Color(0xFF287C68),
-            background = Color(0xFFF7F5FA),
-            surface = Color.White
+            background = Color(0xFFF5F3EA),
+            surface = Color(0xFFFFFDF7)
         )
     }
     MaterialTheme(colorScheme = colors) {
@@ -358,7 +361,13 @@ private fun SerenityApp(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
-                    title = { Text(if (showNowPlaying) stringResource(R.string.now_playing) else stringResource(R.string.app_name)) },
+                    title = {
+                        Text(
+                            stringResource(
+                                if (showNowPlaying) R.string.now_playing else screen.labelRes
+                            )
+                        )
+                    },
                     actions = {
                         IconButton(onClick = { searchActive = !searchActive; if (!searchActive) query = "" }) {
                             Icon(Icons.Default.Search, contentDescription = stringResource(R.string.search))
@@ -469,6 +478,13 @@ private fun SerenityApp(
                             }
                         }
                     Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+                        if (!searchActive && screen == Screen.LIBRARY) {
+                            LibraryWelcome(
+                                track = currentTrack,
+                                playing = isPlaying,
+                                onClick = { showNowPlaying = true }
+                            )
+                        }
                         if (isScanning) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (searchActive) {
                             OutlinedTextField(
@@ -617,6 +633,72 @@ private fun SerenityApp(
 }
 
 @Composable
+private fun LibraryWelcome(
+    track: MediaEntity?,
+    playing: Boolean,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp)
+            .clickable(enabled = track != null, onClick = onClick),
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (track?.artworkUri != null) {
+                AsyncImage(
+                    model = track.artworkUri,
+                    contentDescription = stringResource(R.string.album_artwork),
+                    modifier = Modifier.size(68.dp),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                )
+            } else {
+                Icon(
+                    Icons.Default.LibraryMusic,
+                    contentDescription = null,
+                    modifier = Modifier.size(48.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.continue_listening),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    track?.displayTitle ?: stringResource(R.string.your_library),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    track?.displayArtist?.ifBlank { stringResource(R.string.unknown_artist) }
+                        ?: stringResource(R.string.library_welcome_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                )
+            }
+            if (track != null) {
+                Icon(
+                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = stringResource(R.string.play_pause),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun BookmarkDialog(
     bookmarks: List<PlaybackBookmark>,
     onDismiss: () -> Unit,
@@ -730,41 +812,65 @@ private fun MiniPlayer(
     LaunchedEffect(position, seeking) {
         if (!seeking) seekPreview = position
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        if (duration > 0) {
-            Slider(
-                value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
-                onValueChange = {
-                    seeking = true
-                    seekPreview = it
-                },
-                onValueChangeFinished = {
-                    onSeek(seekPreview)
-                    seeking = false
-                },
-                valueRange = 0f..duration
-            )
-        }
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = onClick),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    track.displayTitle,
-                    maxLines = 1,
-                    style = MaterialTheme.typography.titleSmall,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
-                Text(
-                    track.displayArtist.ifBlank { stringResource(R.string.unknown_artist) },
-                    maxLines = 1,
-                    style = MaterialTheme.typography.bodySmall,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = onClick),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (track.artworkUri != null) {
+                    AsyncImage(
+                        model = track.artworkUri,
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                    )
+                } else {
+                    Icon(
+                        Icons.Default.Album,
+                        contentDescription = null,
+                        modifier = Modifier.size(42.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(
+                        track.displayTitle,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.titleSmall,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Text(
+                        track.displayArtist.ifBlank { stringResource(R.string.unknown_artist) },
+                        maxLines = 1,
+                        style = MaterialTheme.typography.bodySmall,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onToggle) {
+                    Icon(
+                        if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = stringResource(R.string.play_pause)
+                    )
+                }
             }
-            IconButton(onClick = onToggle) {
-                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = stringResource(R.string.play_pause))
+            if (duration > 0) {
+                Slider(
+                    value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
+                    onValueChange = {
+                        seeking = true
+                        seekPreview = it
+                    },
+                    onValueChangeFinished = {
+                        onSeek(seekPreview)
+                        seeking = false
+                    },
+                    valueRange = 0f..duration
+                )
             }
         }
     }
@@ -804,24 +910,49 @@ private fun NowPlaying(
         Modifier.fillMaxSize()
             .padding(scaffoldPadding)
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(horizontal = 22.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if (track?.artworkUri != null) {
-            AsyncImage(
-                model = track.artworkUri,
-                contentDescription = stringResource(R.string.album_artwork),
-                modifier = Modifier.size(240.dp),
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop
-            )
-        } else {
-            Icon(Icons.Default.Album, contentDescription = null, modifier = Modifier.height(180.dp), tint = MaterialTheme.colorScheme.primary)
+        Card(
+            modifier = Modifier.fillMaxWidth(0.88f).height(280.dp),
+            shape = RoundedCornerShape(30.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            if (track?.artworkUri != null) {
+                AsyncImage(
+                    model = track.artworkUri,
+                    contentDescription = stringResource(R.string.album_artwork),
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                )
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.Album,
+                        contentDescription = null,
+                        modifier = Modifier.size(96.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
         }
-        Spacer(Modifier.height(24.dp))
-        Text(track?.displayTitle ?: stringResource(R.string.nothing_playing), style = MaterialTheme.typography.headlineSmall)
-        Text(track?.displayArtist?.ifBlank { stringResource(R.string.unknown_artist) }.orEmpty(), style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.height(24.dp))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                track?.displayTitle ?: stringResource(R.string.nothing_playing),
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            Text(
+                track?.displayArtist?.ifBlank { stringResource(R.string.unknown_artist) }.orEmpty(),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            track?.displayAlbum?.takeIf { it.isNotBlank() }?.let { album ->
+                Text(album, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         if (duration > 0) {
             Slider(
                 value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
@@ -837,55 +968,102 @@ private fun NowPlaying(
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(formatTime((if (seeking) seekPreview else position).toLong()))
-                Text(formatTime(duration.toLong()))
+                Text("-${formatTime((duration - (if (seeking) seekPreview else position)).toLong())}")
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(30.dp)) {
-            IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.previous)) }
-            IconButton(onClick = onToggle) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            IconButton(onClick = { onSeek((position - 10_000f).coerceAtLeast(0f)) }) {
+                Icon(Icons.Default.Replay10, contentDescription = stringResource(R.string.rewind_10))
+            }
+            IconButton(onClick = onPrevious) {
+                Icon(Icons.Default.SkipPrevious, contentDescription = stringResource(R.string.previous))
+            }
+            IconButton(
+                onClick = onToggle,
+                modifier = Modifier.size(68.dp).background(
+                    MaterialTheme.colorScheme.primaryContainer,
+                    RoundedCornerShape(34.dp)
+                )
+            ) {
                 Icon(
                     if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = stringResource(R.string.play_pause)
+                    contentDescription = stringResource(R.string.play_pause),
+                    modifier = Modifier.size(34.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
-            IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next)) }
-        }
-        Spacer(Modifier.height(18.dp))
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(onClick = onShuffle) { Text(stringResource(if (shuffle) R.string.shuffle_on else R.string.shuffle)) }
-            Button(onClick = onRepeat) {
-                Text(stringResource(when (repeatMode) {
-                    Player.REPEAT_MODE_ONE -> R.string.repeat_one
-                    Player.REPEAT_MODE_ALL -> R.string.repeat_all
-                    else -> R.string.repeat_off
-                }))
+            IconButton(onClick = onNext) {
+                Icon(Icons.Default.SkipNext, contentDescription = stringResource(R.string.next))
             }
-            Button(onClick = onSpeed) { Text("${speed}x") }
-        }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(onClick = onAddBookmark, enabled = track != null) {
-                Icon(Icons.Default.Bookmark, contentDescription = null)
-                Text(stringResource(R.string.add_bookmark))
-            }
-            Button(onClick = onShowBookmarks, enabled = bookmarkCount > 0) {
-                Text(stringResource(R.string.bookmarks_count, bookmarkCount))
+            IconButton(onClick = {
+                onSeek((position + 10_000f).coerceAtMost(if (duration > 0) duration else Float.MAX_VALUE))
+            }) {
+                Icon(Icons.Default.Forward10, contentDescription = stringResource(R.string.forward_10))
             }
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Button(onClick = { onSleepTimer(5 * 60_000L) }) { Text(stringResource(R.string.sleep_5)) }
-            Button(onClick = { onSleepTimer(15 * 60_000L) }) { Text(stringResource(R.string.sleep_15)) }
-            Button(onClick = { onSleepTimer(30 * 60_000L) }) { Text(stringResource(R.string.sleep_30)) }
-            Button(onClick = onSleepEndOfTrack) { Text(stringResource(R.string.end_of_track)) }
-            Button(onClick = onCancelSleepTimer) { Text(stringResource(R.string.cancel_timer)) }
+            AssistChip(
+                onClick = onShuffle,
+                label = { Text(stringResource(if (shuffle) R.string.shuffle_on else R.string.shuffle)) }
+            )
+            AssistChip(
+                onClick = onRepeat,
+                label = {
+                    Text(stringResource(when (repeatMode) {
+                        Player.REPEAT_MODE_ONE -> R.string.repeat_one
+                        Player.REPEAT_MODE_ALL -> R.string.repeat_all
+                        else -> R.string.repeat_off
+                    }))
+                }
+            )
+            AssistChip(onClick = onSpeed, label = { Text("${speed}x") })
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AssistChip(
+                onClick = onAddBookmark,
+                enabled = track != null,
+                label = { Text(stringResource(R.string.add_bookmark)) },
+                leadingIcon = { Icon(Icons.Default.Bookmark, contentDescription = null) }
+            )
+            AssistChip(
+                onClick = onShowBookmarks,
+                enabled = bookmarkCount > 0,
+                label = { Text(stringResource(R.string.bookmarks_count, bookmarkCount)) }
+            )
+        }
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.sleep_timer), style = MaterialTheme.typography.titleSmall)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AssistChip(onClick = { onSleepTimer(5 * 60_000L) }, label = { Text(stringResource(R.string.sleep_5)) })
+                    AssistChip(onClick = { onSleepTimer(15 * 60_000L) }, label = { Text(stringResource(R.string.sleep_15)) })
+                    AssistChip(onClick = { onSleepTimer(30 * 60_000L) }, label = { Text(stringResource(R.string.sleep_30)) })
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AssistChip(onClick = onSleepEndOfTrack, label = { Text(stringResource(R.string.end_of_track)) })
+                    AssistChip(onClick = onCancelSleepTimer, label = { Text(stringResource(R.string.cancel_timer)) })
+                }
+            }
         }
         if (sleepTimerRemainingMs > 0) {
             Text(

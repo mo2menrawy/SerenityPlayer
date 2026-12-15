@@ -2,6 +2,9 @@
     <string name="app_name">سيرينيتي بلاير</string>
     <string name="now_playing">قيد التشغيل</string>
     <string name="library">المكتبة</string>
+    <string name="continue_listening">تابع الاستماع</string>
+    <string name="your_library">مكتبتك الصوتية</string>
+    <string name="library_welcome_subtitle">رفّك الصوتي جاهز للاستماع.</string>
     <string name="podcasts">البودكاست</string>
     <string name="settings">الإعدادات</string>
     <string name="search">بحث</string>
@@ -25,6 +28,8 @@
     <string name="nothing_playing">لا يوجد مقطع قيد التشغيل</string>
     <string name="previous">السابق</string>
     <string name="next">التالي</string>
+    <string name="rewind_10">إرجاع ١٠ ثوانٍ</string>
+    <string name="forward_10">تقديم ١٠ ثوانٍ</string>
     <string name="play_pause">تشغيل أو إيقاف مؤقت</string>
     <string name="shuffle">خلط</string>
     <string name="shuffle_on">الخلط مفعّل</string>
@@ -32,6 +37,7 @@
     <string name="repeat_one">تكرار المقطع</string>
     <string name="repeat_all">تكرار الكل</string>
     <string name="sleep_15">مؤقت ١٥ دقيقة</string>
+    <string name="sleep_timer">مؤقت النوم</string>
     <string name="end_of_track">نهاية المقطع</string>
     <string name="cancel_timer">إلغاء المؤقت</string>
     <string name="appearance">المظهر</string>
