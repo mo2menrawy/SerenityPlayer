@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +36,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -75,6 +77,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -91,6 +95,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -110,12 +115,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class Screen(val labelRes: Int) {
+    HOME(R.string.home),
     LIBRARY(R.string.library),
     PODCASTS(R.string.podcasts),
     SETTINGS(R.string.settings)
 }
 private enum class LibraryFilterTab { ALL, FAVORITES, RECENT }
-private enum class ThemeMode { SYSTEM, DARK, LIGHT }
+private enum class ThemeMode { SYSTEM, DARK, LIGHT, AMOLED, DYNAMIC }
 private val accentColors = listOf(
     Color(0xFFD4B16F), Color(0xFF78B7FF), Color(0xFFEC8FD0),
     Color(0xFFFFC46B), Color(0xFF75D6A4), Color(0xFF5FD5CE), Color(0xFFFF9278)
@@ -208,7 +214,7 @@ private fun SerenityApp(
     onNeedPermissions: (() -> Unit) -> Unit,
     onLanguageChanged: (String) -> Unit
 ) {
-    var screen by remember { mutableStateOf(Screen.LIBRARY) }
+    var screen by remember { mutableStateOf(Screen.HOME) }
     var tracks by remember { mutableStateOf<List<MediaEntity>>(emptyList()) }
     var currentTrack by remember { mutableStateOf<MediaEntity?>(null) }
     var query by remember { mutableStateOf("") }
@@ -236,7 +242,9 @@ private fun SerenityApp(
                 .getOrDefault(ThemeMode.SYSTEM)
         )
     }
-    var accentIndex by remember { mutableIntStateOf(preferences.getInt("accent_index", 0).coerceIn(accentColors.indices)) }
+    var accentIndex by remember {
+        mutableIntStateOf(preferences.getInt("accent_index", -1).coerceIn(-1, accentColors.lastIndex))
+    }
     val player: ExoPlayer? = service?.player
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -327,18 +335,41 @@ private fun SerenityApp(
     val useDarkTheme = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.DARK -> true
+        ThemeMode.AMOLED -> true
+        ThemeMode.DYNAMIC -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
     }
-    val accent = accentColors[accentIndex]
-    val colors = if (useDarkTheme) {
-        darkColorScheme(
+    val accent = accentColors.getOrElse(accentIndex) { Color(0xFFD4B16F) }
+    val colors = when {
+        themeMode == ThemeMode.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            val dynamicScheme = if (useDarkTheme) {
+                dynamicDarkColorScheme(context)
+            } else {
+                dynamicLightColorScheme(context)
+            }
+            if (accentIndex >= 0) {
+                dynamicScheme.copy(
+                    primary = accent,
+                    onPrimary = if (accent.luminance() > 0.5f) Color.Black else Color.White
+                )
+            } else {
+                dynamicScheme
+            }
+        }
+        themeMode == ThemeMode.AMOLED -> darkColorScheme(
+            primary = accent,
+            secondary = Color(0xFF83D6C1),
+            background = Color.Black,
+            surface = Color(0xFF080B09),
+            surfaceVariant = Color(0xFF151A17)
+        )
+        useDarkTheme -> darkColorScheme(
             primary = accent,
             secondary = Color(0xFF83D6C1),
             background = Color(0xFF111613),
             surface = Color(0xFF1C241F)
         )
-    } else {
-        lightColorScheme(
+        else -> lightColorScheme(
             primary = accent,
             secondary = Color(0xFF287C68),
             background = Color(0xFFF5F3EA),
@@ -396,6 +427,7 @@ private fun SerenityApp(
                                 icon = {
                                     Icon(
                                         when (item) {
+                                            Screen.HOME -> Icons.Default.Home
                                             Screen.LIBRARY -> Icons.Default.LibraryMusic
                                             Screen.PODCASTS -> Icons.Default.Podcasts
                                             Screen.SETTINGS -> Icons.Default.Settings
@@ -455,6 +487,21 @@ private fun SerenityApp(
                     onShowBookmarks = { showBookmarksDialog = true }
                 )
             } else when (screen) {
+                Screen.HOME -> HomeDashboard(
+                    tracks = tracks,
+                    currentTrack = currentTrack,
+                    playing = isPlaying,
+                    scaffoldPadding = padding,
+                    onResume = { showNowPlaying = true },
+                    onTrackClick = { track ->
+                        currentTrack = track
+                        val queue = tracks.filterNot(MediaEntity::isPodcast)
+                        val index = queue.indexOfFirst { it.id == track.id }
+                        if (index >= 0) service?.playQueue(queue, index)
+                        showNowPlaying = true
+                    },
+                    onOpenLibrary = { screen = Screen.LIBRARY }
+                )
                 Screen.LIBRARY, Screen.PODCASTS -> {
                     val filteredTracks = tracks
                         .filter { if (screen == Screen.PODCASTS) it.isPodcast else !it.isPodcast }
@@ -478,13 +525,6 @@ private fun SerenityApp(
                             }
                         }
                     Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-                        if (!searchActive && screen == Screen.LIBRARY) {
-                            LibraryWelcome(
-                                track = currentTrack,
-                                playing = isPlaying,
-                                onClick = { showNowPlaying = true }
-                            )
-                        }
                         if (isScanning) LinearProgressIndicator(Modifier.fillMaxWidth())
                         if (searchActive) {
                             OutlinedTextField(
@@ -566,7 +606,10 @@ private fun SerenityApp(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (filteredTracks.isEmpty()) {
-                            EmptyLibrary(onScan = scanLibrary)
+                            EmptyLibrary(
+                                modifier = Modifier.fillMaxWidth().weight(1f),
+                                onScan = scanLibrary
+                            )
                         } else {
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 itemsIndexed(filteredTracks, key = { _, track -> track.id }) { index, track ->
@@ -628,6 +671,144 @@ private fun SerenityApp(
                     }
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun HomeDashboard(
+    tracks: List<MediaEntity>,
+    currentTrack: MediaEntity?,
+    playing: Boolean,
+    scaffoldPadding: androidx.compose.foundation.layout.PaddingValues,
+    onResume: () -> Unit,
+    onTrackClick: (MediaEntity) -> Unit,
+    onOpenLibrary: () -> Unit
+) {
+    val music = remember(tracks) { tracks.filterNot(MediaEntity::isPodcast) }
+    val recentlyPlayed = remember(music) {
+        music.filter { it.lastPlayed > 0 }.sortedByDescending { it.lastPlayed }.take(12)
+    }
+    val recentlyAdded = remember(music) {
+        music.sortedByDescending { it.dateAdded }.take(12)
+    }
+    val mostPlayed = remember(music) {
+        music.filter { it.playCount > 0 }.sortedByDescending { it.playCount }.take(12)
+    }
+
+    Column(
+        Modifier.fillMaxSize().padding(scaffoldPadding).padding(horizontal = 16.dp)
+    ) {
+        Column(Modifier.padding(top = 12.dp, bottom = 8.dp)) {
+            Text(stringResource(R.string.home_greeting), style = MaterialTheme.typography.headlineSmall)
+            Text(
+                stringResource(R.string.home_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (currentTrack != null) {
+            LibraryWelcome(track = currentTrack, playing = playing, onClick = onResume)
+        }
+        if (music.isEmpty()) {
+            EmptyLibrary(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                onScan = onOpenLibrary,
+                actionLabel = R.string.open_library
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (recentlyPlayed.isNotEmpty()) {
+                    item {
+                        HomeTrackSection(
+                            title = stringResource(R.string.recently_played_section),
+                            tracks = recentlyPlayed,
+                            onTrackClick = onTrackClick
+                        )
+                    }
+                }
+                item {
+                    HomeTrackSection(
+                        title = stringResource(R.string.recently_added_section),
+                        tracks = recentlyAdded,
+                        onTrackClick = onTrackClick
+                    )
+                }
+                if (mostPlayed.isNotEmpty()) {
+                    item {
+                        HomeTrackSection(
+                            title = stringResource(R.string.most_played_section),
+                            tracks = mostPlayed,
+                            onTrackClick = onTrackClick
+                        )
+                    }
+                }
+                item {
+                    TextButton(onClick = onOpenLibrary) {
+                        Text(stringResource(R.string.open_library))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeTrackSection(
+    title: String,
+    tracks: List<MediaEntity>,
+    onTrackClick: (MediaEntity) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            itemsIndexed(tracks, key = { _, track -> track.id }) { _, track ->
+                Card(
+                    modifier = Modifier.width(148.dp).clickable { onTrackClick(track) },
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(Modifier.padding(10.dp)) {
+                        if (track.artworkUri != null) {
+                            AsyncImage(
+                                model = track.artworkUri,
+                                contentDescription = stringResource(R.string.album_artwork),
+                                modifier = Modifier.fillMaxWidth().height(128.dp),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                            )
+                        } else {
+                            Box(
+                                Modifier.fillMaxWidth().height(128.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Album,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(48.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            track.displayTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                        Text(
+                            track.displayArtist.ifBlank { stringResource(R.string.unknown_artist) },
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1076,9 +1257,13 @@ private fun NowPlaying(
 }
 
 @Composable
-private fun EmptyLibrary(onScan: () -> Unit) {
+private fun EmptyLibrary(
+    modifier: Modifier = Modifier.fillMaxSize(),
+    onScan: () -> Unit,
+    actionLabel: Int = R.string.scan_device
+) {
     Column(
-        Modifier.fillMaxSize(),
+        modifier,
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -1087,7 +1272,7 @@ private fun EmptyLibrary(onScan: () -> Unit) {
         Text(stringResource(R.string.empty_library_title))
         Text(stringResource(R.string.empty_library_message), style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(12.dp))
-        Button(onClick = onScan) { Text(stringResource(R.string.scan_device)) }
+        Button(onClick = onScan) { Text(stringResource(actionLabel)) }
     }
 }
 
@@ -1108,7 +1293,10 @@ private fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             ThemeMode.entries.forEach { mode ->
                 FilterChip(
                     selected = themeMode == mode,
@@ -1118,6 +1306,8 @@ private fun SettingsScreen(
                             ThemeMode.SYSTEM -> R.string.theme_system
                             ThemeMode.DARK -> R.string.theme_dark
                             ThemeMode.LIGHT -> R.string.theme_light
+                            ThemeMode.AMOLED -> R.string.theme_amoled
+                            ThemeMode.DYNAMIC -> R.string.theme_dynamic
                         }))
                     }
                 )
@@ -1125,6 +1315,13 @@ private fun SettingsScreen(
         }
         Text(stringResource(R.string.accent_color), style = MaterialTheme.typography.titleMedium)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                FilterChip(
+                    selected = accentIndex == -1,
+                    onClick = { onAccentChanged(-1) },
+                    label = { Text(stringResource(R.string.accent_default)) }
+                )
+            }
             itemsIndexed(accentColors) { index, color ->
                 FilterChip(
                     selected = accentIndex == index,

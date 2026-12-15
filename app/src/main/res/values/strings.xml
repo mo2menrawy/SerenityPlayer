@@ -1,5 +1,12 @@
 <resources>
     <string name="app_name">SerenityPlayer</string>
+    <string name="home">Home</string>
+    <string name="home_greeting">Your listening space</string>
+    <string name="home_subtitle">Pick up where you left off or explore your library.</string>
+    <string name="recently_played_section">Recently played</string>
+    <string name="recently_added_section">Recently added</string>
+    <string name="most_played_section">Most played</string>
+    <string name="open_library">Open library</string>
     <string name="now_playing">Now Playing</string>
     <string name="library">Library</string>
     <string name="continue_listening">Continue listening</string>
@@ -44,7 +51,10 @@
     <string name="theme_system">System</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
+    <string name="theme_amoled">AMOLED black</string>
+    <string name="theme_dynamic">Dynamic colors</string>
     <string name="accent_color">Accent color</string>
+    <string name="accent_default">Default</string>
     <string name="playback">Playback</string>
     <string name="skip_silence">Skip silence</string>
     <string name="skip_silence_summary">Skip quiet sections in audio</string>

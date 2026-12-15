@@ -1,5 +1,12 @@
 <resources>
     <string name="app_name">سيرينيتي بلاير</string>
+    <string name="home">الرئيسية</string>
+    <string name="home_greeting">مساحتك للاستماع</string>
+    <string name="home_subtitle">تابع الاستماع أو استكشف مكتبتك.</string>
+    <string name="recently_played_section">شُغّلت مؤخرًا</string>
+    <string name="recently_added_section">أُضيفت مؤخرًا</string>
+    <string name="most_played_section">الأكثر تشغيلًا</string>
+    <string name="open_library">افتح المكتبة</string>
     <string name="now_playing">قيد التشغيل</string>
     <string name="library">المكتبة</string>
     <string name="continue_listening">تابع الاستماع</string>
@@ -44,7 +51,10 @@
     <string name="theme_system">النظام</string>
     <string name="theme_dark">داكن</string>
     <string name="theme_light">فاتح</string>
+    <string name="theme_amoled">أسود AMOLED</string>
+    <string name="theme_dynamic">ألوان ديناميكية</string>
     <string name="accent_color">اللون المميز</string>
+    <string name="accent_default">الافتراضي</string>
     <string name="playback">التشغيل</string>
     <string name="skip_silence">تخطي الصمت</string>
     <string name="skip_silence_summary">تجاوز المقاطع الهادئة أثناء التشغيل</string>
