@@ -1,0 +1,672 @@
+package com.serenity.player
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Podcasts
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import coil.compose.AsyncImage
+import com.google.android.exoplayer2.ExoPlayer
+import com.google.android.exoplayer2.PlaybackParameters
+import com.google.android.exoplayer2.Player
+import com.serenity.player.data.MediaEntity
+import com.serenity.player.data.MediaRepository
+import com.serenity.player.playback.PlaybackService
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private enum class Screen(val label: String) { LIBRARY("Library"), PODCASTS("Podcasts"), SETTINGS("Settings") }
+private enum class ThemeMode { SYSTEM, DARK, LIGHT }
+private val accentColors = listOf(
+    Color(0xFFB7A2FF), Color(0xFF78B7FF), Color(0xFFEC8FD0),
+    Color(0xFFFFC46B), Color(0xFF75D6A4), Color(0xFF5FD5CE), Color(0xFFFF9278)
+)
+
+class MainActivity : ComponentActivity() {
+    private var playbackService by mutableStateOf<PlaybackService?>(null)
+    private var bound = false
+    private var permissionGrantedAction: (() -> Unit)? = null
+    private val mediaPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            if (result[mediaPermission()] == true) permissionGrantedAction?.invoke()
+            permissionGrantedAction = null
+        }
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            playbackService = (service as PlaybackService.LocalBinder).getService()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            playbackService = null
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            val repository = (application as SerenityApplication).repository
+            SerenityApp(
+                repository = repository,
+                service = playbackService,
+                onNeedPermissions = ::requestMediaPermissions
+            )
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val serviceIntent = Intent(this, PlaybackService::class.java)
+        ContextCompat.startForegroundService(this, serviceIntent)
+        bound = bindService(serviceIntent, connection, Context.BIND_AUTO_CREATE)
+    }
+
+    override fun onStop() {
+        if (bound) {
+            unbindService(connection)
+            bound = false
+        }
+        super.onStop()
+    }
+
+    private fun requestMediaPermissions(onGranted: () -> Unit) {
+        val permissions = buildList {
+            add(mediaPermission())
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val missing = permissions.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            onGranted()
+        } else {
+            permissionGrantedAction = onGranted
+            mediaPermissionLauncher.launch(missing.toTypedArray())
+        }
+    }
+
+    private fun mediaPermission(): String =
+        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
+        else Manifest.permission.READ_EXTERNAL_STORAGE
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SerenityApp(
+    repository: MediaRepository,
+    service: PlaybackService?,
+    onNeedPermissions: (() -> Unit) -> Unit
+) {
+    var screen by remember { mutableStateOf(Screen.LIBRARY) }
+    var tracks by remember { mutableStateOf<List<MediaEntity>>(emptyList()) }
+    var currentTrack by remember { mutableStateOf<MediaEntity?>(null) }
+    var query by remember { mutableStateOf("") }
+    var searchActive by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var position by remember { mutableFloatStateOf(0f) }
+    var duration by remember { mutableFloatStateOf(0f) }
+    var showNowPlaying by remember { mutableStateOf(false) }
+    var selectedSort by remember { mutableIntStateOf(0) }
+    var favorites by remember { mutableStateOf(false) }
+    var isShuffling by remember { mutableStateOf(false) }
+    var repeatMode by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
+    var playbackSpeed by remember { mutableFloatStateOf(1f) }
+    val context = LocalContext.current
+    val preferences = remember { context.getSharedPreferences("serenity_settings", Context.MODE_PRIVATE) }
+    var silenceSkip by remember { mutableStateOf(preferences.getBoolean("silence_skip", false)) }
+    var themeMode by remember {
+        mutableStateOf(
+            runCatching { ThemeMode.valueOf(preferences.getString("theme_mode", "SYSTEM")!!) }
+                .getOrDefault(ThemeMode.SYSTEM)
+        )
+    }
+    var accentIndex by remember { mutableIntStateOf(preferences.getInt("accent_index", 0).coerceIn(accentColors.indices)) }
+    val player: ExoPlayer? = service?.player
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val latestTracks by rememberUpdatedState(tracks)
+    LaunchedEffect(service, silenceSkip) {
+        service?.setSilenceSkippingEnabled(silenceSkip)
+    }
+
+    suspend fun reload(search: String = query) {
+        tracks = if (search.isBlank()) repository.getAll() else repository.search(search)
+        val now = player?.currentMediaItem?.mediaId
+        currentTrack = tracks.firstOrNull { it.id == now } ?: currentTrack
+    }
+    val scanLibrary = {
+        onNeedPermissions {
+            scope.launch {
+                try {
+                    tracks = repository.scanMediaLibrary()
+                } catch (_: SecurityException) {
+                    snackbarHostState.showSnackbar("Allow audio access to scan your library.")
+                } catch (_: IllegalStateException) {
+                    snackbarHostState.showSnackbar("The device media library could not be read.")
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        reload("")
+    }
+    LaunchedEffect(query) {
+        delay(180)
+        reload(query)
+    }
+    LaunchedEffect(player) {
+        while (true) {
+            player?.let {
+                isPlaying = it.isPlaying
+                position = it.currentPosition.toFloat()
+                duration = it.duration.coerceAtLeast(0).toFloat()
+                val id = it.currentMediaItem?.mediaId
+                if (id != null && id != currentTrack?.id) {
+                    currentTrack = latestTracks.firstOrNull { track -> track.id == id } ?: currentTrack
+                }
+            }
+            delay(400)
+        }
+    }
+    LaunchedEffect(player) {
+        var lastTrackId: String? = null
+        while (true) {
+            if (player != null) {
+                val id = player.currentMediaItem?.mediaId
+                if (id != null && id != lastTrackId) {
+                    repository.markAsPlayed(id)
+                    lastTrackId = id
+                }
+                if (id != null && player.isPlaying) {
+                    repository.updatePlaybackPosition(id, player.currentPosition)
+                }
+            }
+            delay(5_000)
+        }
+    }
+
+    val useDarkTheme = when (themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+    }
+    val accent = accentColors[accentIndex]
+    val colors = if (useDarkTheme) {
+        darkColorScheme(
+            primary = accent,
+            secondary = Color(0xFF83D6C1),
+            background = Color(0xFF101116),
+            surface = Color(0xFF1B1D25)
+        )
+    } else {
+        lightColorScheme(
+            primary = accent,
+            secondary = Color(0xFF287C68),
+            background = Color(0xFFF7F5FA),
+            surface = Color.White
+        )
+    }
+    MaterialTheme(colorScheme = colors) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    title = { Text(if (showNowPlaying) "Now Playing" else "SerenityPlayer") },
+                    actions = {
+                        IconButton(onClick = { searchActive = !searchActive; if (!searchActive) query = "" }) {
+                            Icon(Icons.Default.Search, contentDescription = "Search")
+                        }
+                    }
+                )
+            },
+            bottomBar = {
+                Column {
+                    if (!showNowPlaying) currentTrack?.let { track ->
+                        MiniPlayer(
+                            track = track,
+                            playing = isPlaying,
+                            position = position,
+                            duration = duration,
+                            onClick = { showNowPlaying = true },
+                            onToggle = { service?.togglePlayback() },
+                            onSeek = { value -> player?.seekTo(value.toLong()) }
+                        )
+                    }
+                    NavigationBar {
+                        Screen.entries.forEach { item ->
+                            NavigationBarItem(
+                                selected = screen == item && !showNowPlaying,
+                                onClick = { screen = item; showNowPlaying = false },
+                                icon = {
+                                    Icon(
+                                        when (item) {
+                                            Screen.LIBRARY -> Icons.Default.LibraryMusic
+                                            Screen.PODCASTS -> Icons.Default.Podcasts
+                                            Screen.SETTINGS -> Icons.Default.Settings
+                                        },
+                                        contentDescription = item.label
+                                    )
+                                },
+                                label = { Text(item.label) }
+                            )
+                        }
+                    }
+                }
+            }
+        ) { padding ->
+            if (showNowPlaying) {
+                NowPlaying(
+                    track = currentTrack,
+                    playing = isPlaying,
+                    position = position,
+                    duration = duration,
+                    scaffoldPadding = padding,
+                    onToggle = { service?.togglePlayback() },
+                    onSeek = { value -> player?.seekTo(value.toLong()) },
+                    onPrevious = { player?.seekToPrevious() },
+                    onNext = { player?.seekToNext() },
+                    shuffle = isShuffling,
+                    onShuffle = {
+                        isShuffling = !isShuffling
+                        player?.shuffleModeEnabled = isShuffling
+                    },
+                    repeatMode = repeatMode,
+                    onRepeat = {
+                        repeatMode = when (repeatMode) {
+                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ONE
+                            Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ALL
+                            else -> Player.REPEAT_MODE_OFF
+                        }
+                        player?.repeatMode = repeatMode
+                    },
+                    speed = playbackSpeed,
+                    onSpeed = {
+                        playbackSpeed = when (playbackSpeed) {
+                            1f -> 1.25f
+                            1.25f -> 1.5f
+                            1.5f -> 2f
+                            2f -> 0.75f
+                            else -> 1f
+                        }
+                        player?.setPlaybackParameters(PlaybackParameters(playbackSpeed))
+                    },
+                    onSleep15 = { service?.setSleepTimer(15 * 60 * 1_000L) },
+                    onSleepEndOfTrack = { service?.setSleepTimerEndOfTrack() },
+                    onCancelSleepTimer = { service?.cancelSleepTimer() }
+                )
+            } else when (screen) {
+                Screen.LIBRARY, Screen.PODCASTS -> {
+                    val filteredTracks = tracks
+                        .filter { if (screen == Screen.PODCASTS) it.isPodcast else !it.isPodcast }
+                        .filter { !favorites || it.isFavorite }
+                        .let { list ->
+                            when (selectedSort) {
+                                1 -> list.sortedByDescending { it.title.lowercase() }
+                                2 -> list.sortedBy { it.artist.orEmpty().lowercase() }
+                                3 -> list.sortedByDescending { it.duration }
+                                else -> list
+                            }
+                        }
+                    Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+                        if (searchActive) {
+                            OutlinedTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Search your library") },
+                                singleLine = true
+                            )
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(onClick = { favorites = !favorites }) {
+                                Icon(Icons.Default.Favorite, contentDescription = null)
+                                Text(if (favorites) "Favorites" else "All tracks")
+                            }
+                            Button(onClick = { selectedSort = (selectedSort + 1) % 4 }) {
+                                Icon(Icons.Default.MoreHoriz, contentDescription = null)
+                                Text(listOf("Title", "Title ↓", "Artist", "Duration ↓")[selectedSort])
+                            }
+                            Button(onClick = scanLibrary) { Text("Scan") }
+                        }
+                        if (filteredTracks.isEmpty()) {
+                            EmptyLibrary(onScan = scanLibrary)
+                        } else {
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                itemsIndexed(filteredTracks, key = { _, track -> track.id }) { index, track ->
+                                    TrackRow(
+                                        track = track,
+                                        onClick = {
+                                            currentTrack = track
+                                            service?.playQueue(filteredTracks, index)
+                                            showNowPlaying = true
+                                        },
+                                        onFavorite = {
+                                            scope.launch {
+                                                repository.toggleFavorite(track.id)
+                                                reload()
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Screen.SETTINGS -> Box(Modifier.fillMaxSize().padding(padding)) {
+                    SettingsScreen(
+                        silenceSkip = silenceSkip,
+                        onSilenceSkipChanged = {
+                            silenceSkip = it
+                            preferences.edit().putBoolean("silence_skip", it).apply()
+                        },
+                        onScan = scanLibrary,
+                        themeMode = themeMode,
+                        onThemeModeChanged = {
+                            themeMode = it
+                            preferences.edit().putString("theme_mode", it.name).apply()
+                        },
+                        accentIndex = accentIndex,
+                        onAccentChanged = {
+                            accentIndex = it
+                            preferences.edit().putInt("accent_index", it).apply()
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackRow(track: MediaEntity, onClick: () -> Unit, onFavorite: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (track.artworkUri != null) {
+                AsyncImage(
+                    model = track.artworkUri,
+                    contentDescription = null,
+                    modifier = Modifier.size(44.dp)
+                )
+            } else {
+                Icon(Icons.Default.Album, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(track.displayTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text("${track.displayArtist} · ${track.formattedDuration}", style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton(onClick = onFavorite) {
+                Icon(
+                    Icons.Default.Favorite,
+                    contentDescription = "Toggle favorite",
+                    tint = if (track.isFavorite) MaterialTheme.colorScheme.primary else Color.Gray
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayer(
+    track: MediaEntity,
+    playing: Boolean,
+    position: Float,
+    duration: Float,
+    onClick: () -> Unit,
+    onToggle: () -> Unit,
+    onSeek: (Float) -> Unit
+) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 6.dp)) {
+        if (duration > 0) {
+            Slider(
+                value = position.coerceIn(0f, duration),
+                onValueChange = onSeek,
+                valueRange = 0f..duration
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(track.displayTitle, maxLines = 1, style = MaterialTheme.typography.titleSmall)
+                Text(track.displayArtist, maxLines = 1, style = MaterialTheme.typography.bodySmall)
+            }
+            IconButton(onClick = onToggle) {
+                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play or pause")
+            }
+        }
+    }
+}
+
+@Composable
+private fun NowPlaying(
+    track: MediaEntity?,
+    playing: Boolean,
+    position: Float,
+    duration: Float,
+    scaffoldPadding: androidx.compose.foundation.layout.PaddingValues,
+    onToggle: () -> Unit,
+    onSeek: (Float) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    shuffle: Boolean,
+    onShuffle: () -> Unit,
+    repeatMode: Int,
+    onRepeat: () -> Unit,
+    speed: Float,
+    onSpeed: () -> Unit,
+    onSleep15: () -> Unit,
+    onSleepEndOfTrack: () -> Unit,
+    onCancelSleepTimer: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize()
+            .padding(scaffoldPadding)
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        if (track?.artworkUri != null) {
+            AsyncImage(
+                model = track.artworkUri,
+                contentDescription = "Album artwork",
+                modifier = Modifier.size(240.dp),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+            )
+        } else {
+            Icon(Icons.Default.Album, contentDescription = null, modifier = Modifier.height(180.dp), tint = MaterialTheme.colorScheme.primary)
+        }
+        Spacer(Modifier.height(24.dp))
+        Text(track?.displayTitle ?: "Nothing playing", style = MaterialTheme.typography.headlineSmall)
+        Text(track?.displayArtist.orEmpty(), style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(24.dp))
+        if (duration > 0) {
+            Slider(
+                value = position.coerceIn(0f, duration),
+                onValueChange = onSeek,
+                valueRange = 0f..duration
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(formatTime(position.toLong()))
+                Text(formatTime(duration.toLong()))
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(30.dp)) {
+            IconButton(onClick = onPrevious) { Icon(Icons.Default.SkipPrevious, contentDescription = "Previous") }
+            IconButton(onClick = onToggle) {
+                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play or pause")
+            }
+            IconButton(onClick = onNext) { Icon(Icons.Default.SkipNext, contentDescription = "Next") }
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onShuffle) { Text(if (shuffle) "Shuffle on" else "Shuffle") }
+            Button(onClick = onRepeat) {
+                Text(when (repeatMode) {
+                    Player.REPEAT_MODE_ONE -> "Repeat one"
+                    Player.REPEAT_MODE_ALL -> "Repeat all"
+                    else -> "Repeat off"
+                })
+            }
+            Button(onClick = onSpeed) { Text("${speed}x") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onSleep15) { Text("Sleep 15m") }
+            Button(onClick = onSleepEndOfTrack) { Text("End of track") }
+            Button(onClick = onCancelSleepTimer) { Text("Cancel timer") }
+        }
+    }
+}
+
+@Composable
+private fun EmptyLibrary(onScan: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(12.dp))
+        Text("Your library is waiting")
+        Text("Scan this device to find audio files.", style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onScan) { Text("Scan device") }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    silenceSkip: Boolean,
+    onSilenceSkipChanged: (Boolean) -> Unit,
+    onScan: () -> Unit,
+    themeMode: ThemeMode,
+    onThemeModeChanged: (ThemeMode) -> Unit,
+    accentIndex: Int,
+    onAccentChanged: (Int) -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("Appearance", style = MaterialTheme.typography.titleLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThemeMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = themeMode == mode,
+                    onClick = { onThemeModeChanged(mode) },
+                    label = { Text(mode.name.lowercase().replaceFirstChar(Char::uppercase)) }
+                )
+            }
+        }
+        Text("Accent color", style = MaterialTheme.typography.titleMedium)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(accentColors) { index, color ->
+                FilterChip(
+                    selected = accentIndex == index,
+                    onClick = { onAccentChanged(index) },
+                    label = { Text("●") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Favorite, contentDescription = null, tint = color)
+                    }
+                )
+            }
+        }
+        Text("Playback", style = MaterialTheme.typography.titleLarge)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Skip silence")
+                Text("Skip quiet sections in audio", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(checked = silenceSkip, onCheckedChange = onSilenceSkipChanged)
+        }
+        Button(onClick = onScan) { Text("Rescan library") }
+        Text("SerenityPlayer · Version 1.0", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+private fun formatTime(milliseconds: Long): String {
+    val seconds = milliseconds / 1_000
+    return "%d:%02d".format(seconds / 60, seconds % 60)
+}
