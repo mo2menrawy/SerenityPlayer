@@ -1080,11 +1080,11 @@ private fun LibraryGroupBrowser(
         }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
     }
     if (groups.isEmpty()) {
-        EmptyLibrary(modifier = Modifier.fillMaxWidth().weight(1f), onScan = {})
+        EmptyLibrary(modifier = Modifier.fillMaxWidth(), onScan = {})
         return
     }
     LazyColumn(
-        modifier = Modifier.weight(1f),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         groups.forEach { (name, items) ->
