@@ -14,6 +14,16 @@
     <string name="library_welcome_subtitle">رفّك الصوتي جاهز للاستماع.</string>
     <string name="podcasts">البودكاست</string>
     <string name="settings">الإعدادات</string>
+    <string name="search_settings">البحث في الإعدادات</string>
+    <string name="queue">قائمة الانتظار</string>
+    <string name="queue_empty">قائمة الانتظار فارغة.</string>
+    <string name="clear_queue">مسح القائمة</string>
+    <string name="remove">إزالة</string>
+    <string name="songs">الأغاني</string>
+    <string name="albums">الألبومات</string>
+    <string name="artists">الفنانون</string>
+    <string name="genres">الأنواع</string>
+    <string name="unknown">غير معروف</string>
     <string name="search">بحث</string>
     <string name="search_library">ابحث في مكتبتك</string>
     <string name="all_tracks">كل المقاطع</string>

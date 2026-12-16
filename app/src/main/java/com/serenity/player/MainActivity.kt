@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Podcasts
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -121,6 +122,7 @@ private enum class Screen(val labelRes: Int) {
     SETTINGS(R.string.settings)
 }
 private enum class LibraryFilterTab { ALL, FAVORITES, RECENT }
+private enum class LibrarySection { SONGS, ALBUMS, ARTISTS, GENRES }
 private enum class ThemeMode { SYSTEM, DARK, LIGHT, AMOLED, DYNAMIC }
 private val accentColors = listOf(
     Color(0xFFD4B16F), Color(0xFF78B7FF), Color(0xFFEC8FD0),
@@ -223,6 +225,8 @@ private fun SerenityApp(
     var isScanning by remember { mutableStateOf(false) }
     var bookmarks by remember { mutableStateOf<List<PlaybackBookmark>>(emptyList()) }
     var showBookmarksDialog by remember { mutableStateOf(false) }
+    var showQueueDialog by remember { mutableStateOf(false) }
+    var librarySection by remember { mutableStateOf(LibrarySection.SONGS) }
     var sleepTimerRemainingMs by remember { mutableStateOf(0L) }
     var position by remember { mutableFloatStateOf(0f) }
     var duration by remember { mutableFloatStateOf(0f) }
@@ -484,7 +488,8 @@ private fun SerenityApp(
                     sleepTimerRemainingMs = sleepTimerRemainingMs,
                     bookmarkCount = bookmarks.size,
                     onAddBookmark = addCurrentBookmark,
-                    onShowBookmarks = { showBookmarksDialog = true }
+                    onShowBookmarks = { showBookmarksDialog = true },
+                    onShowQueue = { showQueueDialog = true }
                 )
             } else when (screen) {
                 Screen.HOME -> HomeDashboard(
@@ -539,6 +544,20 @@ private fun SerenityApp(
                             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            LibrarySection.entries.forEach { section ->
+                                FilterChip(
+                                    selected = librarySection == section,
+                                    onClick = { librarySection = section },
+                                    label = {
+                                        Text(stringResource(when (section) {
+                                            LibrarySection.SONGS -> R.string.songs
+                                            LibrarySection.ALBUMS -> R.string.albums
+                                            LibrarySection.ARTISTS -> R.string.artists
+                                            LibrarySection.GENRES -> R.string.genres
+                                        }))
+                                    }
+                                )
+                            }
                             FilterChip(
                                 selected = libraryFilter == LibraryFilterTab.ALL,
                                 onClick = { libraryFilter = LibraryFilterTab.ALL },
@@ -605,7 +624,21 @@ private fun SerenityApp(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (filteredTracks.isEmpty()) {
+                        if (librarySection != LibrarySection.SONGS) {
+                            LibraryGroupBrowser(
+                                section = librarySection,
+                                tracks = filteredTracks,
+                                onTrackClick = { track ->
+                                    val queue = filteredTracks
+                                    val index = queue.indexOfFirst { it.id == track.id }
+                                    if (index >= 0) {
+                                        currentTrack = track
+                                        service?.playQueue(queue, index)
+                                        showNowPlaying = true
+                                    }
+                                }
+                            )
+                        } else if (filteredTracks.isEmpty()) {
                             EmptyLibrary(
                                 modifier = Modifier.fillMaxWidth().weight(1f),
                                 onScan = scanLibrary
@@ -670,6 +703,24 @@ private fun SerenityApp(
                         bookmarks = currentTrack?.let { repository.getBookmarks(it.id) }.orEmpty()
                     }
                 }
+            )
+        }
+        if (showQueueDialog) {
+            QueueDialog(
+                queue = service?.getQueue().orEmpty(),
+                currentIndex = player?.currentMediaItemIndex ?: -1,
+                onDismiss = { showQueueDialog = false },
+                onPlay = { index ->
+                    service?.playQueueIndex(index)
+                },
+                onMoveUp = { index ->
+                    if (index > 0) service?.moveQueueItem(index, index - 1)
+                },
+                onMoveDown = { index ->
+                    service?.moveQueueItem(index, index + 1)
+                },
+                onRemove = { index -> service?.removeQueueItem(index) },
+                onClear = { service?.clearQueueKeepCurrent() }
             )
         }
     }
@@ -880,6 +931,86 @@ private fun LibraryWelcome(
 }
 
 @Composable
+private fun QueueDialog(
+    queue: List<MediaEntity>,
+    currentIndex: Int,
+    onDismiss: () -> Unit,
+    onPlay: (Int) -> Unit,
+    onMoveUp: (Int) -> Unit,
+    onMoveDown: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onClear: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.queue)) },
+        text = {
+            if (queue.isEmpty()) {
+                Text(stringResource(R.string.queue_empty))
+            } else {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    itemsIndexed(queue, key = { _, item -> item.id }) { index, item ->
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (index == currentIndex) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                }
+                            )
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onPlay(index) }
+                                ) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(item.displayTitle, maxLines = 1)
+                                        Text(
+                                            item.displayArtist.ifBlank {
+                                                stringResource(R.string.unknown_artist)
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                if (index > 0) {
+                                    TextButton(onClick = { onMoveUp(index) }) { Text("↑") }
+                                }
+                                if (index < queue.lastIndex) {
+                                    TextButton(onClick = { onMoveDown(index) }) { Text("↓") }
+                                }
+                                IconButton(onClick = { onRemove(index) }) {
+                                    Icon(
+                                        Icons.Default.DeleteOutline,
+                                        contentDescription = stringResource(R.string.remove)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onClear, enabled = queue.size > 1) {
+                Text(stringResource(R.string.clear_queue))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+        }
+    )
+}
+
+@Composable
 private fun BookmarkDialog(
     bookmarks: List<PlaybackBookmark>,
     onDismiss: () -> Unit,
@@ -926,6 +1057,85 @@ private fun BookmarkDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
         }
     )
+}
+
+@Composable
+private fun LibraryGroupBrowser(
+    section: LibrarySection,
+    tracks: List<MediaEntity>,
+    onTrackClick: (MediaEntity) -> Unit
+) {
+    val groups = remember(section, tracks) {
+        tracks.groupBy { track ->
+            when (section) {
+                LibrarySection.ALBUMS -> track.displayAlbum.ifBlank {
+                    "unknown"
+                }
+                LibrarySection.ARTISTS -> track.displayArtist.ifBlank {
+                    "unknown"
+                }
+                LibrarySection.GENRES -> track.genre?.ifBlank { "unknown" } ?: "unknown"
+                LibrarySection.SONGS -> ""
+            }
+        }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+    }
+    if (groups.isEmpty()) {
+        EmptyLibrary(modifier = Modifier.fillMaxWidth().weight(1f), onScan = {})
+        return
+    }
+    LazyColumn(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        groups.forEach { (name, items) ->
+            item(key = name) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                when (section) {
+                                    LibrarySection.ALBUMS -> Icons.Default.Album
+                                    LibrarySection.ARTISTS -> Icons.Default.Favorite
+                                    LibrarySection.GENRES -> Icons.Default.LibraryMusic
+                                    LibrarySection.SONGS -> Icons.Default.LibraryMusic
+                                },
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                val displayName = if (name == "unknown") {
+                                    stringResource(R.string.unknown)
+                                } else name
+                                Text(displayName, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    pluralStringResource(R.plurals.tracks_count, items.size, items.size),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        items.take(3).forEach { item ->
+                            TextButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { onTrackClick(item) }
+                            ) {
+                                Text(
+                                    item.displayTitle,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1080,7 +1290,8 @@ private fun NowPlaying(
     sleepTimerRemainingMs: Long,
     bookmarkCount: Int,
     onAddBookmark: () -> Unit,
-    onShowBookmarks: () -> Unit
+    onShowBookmarks: () -> Unit,
+    onShowQueue: () -> Unit
 ) {
     var seeking by remember { mutableStateOf(false) }
     var seekPreview by remember { mutableFloatStateOf(position) }
@@ -1221,6 +1432,11 @@ private fun NowPlaying(
                 enabled = bookmarkCount > 0,
                 label = { Text(stringResource(R.string.bookmarks_count, bookmarkCount)) }
             )
+            AssistChip(
+                onClick = onShowQueue,
+                label = { Text(stringResource(R.string.queue)) },
+                leadingIcon = { Icon(Icons.Default.QueueMusic, contentDescription = null) }
+            )
         }
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -1288,49 +1504,62 @@ private fun SettingsScreen(
     language: String,
     onLanguageChanged: (String) -> Unit
 ) {
+    var settingSearch by remember { mutableStateOf("") }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleLarge)
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        OutlinedTextField(
+            value = settingSearch,
+            onValueChange = { settingSearch = it },
+            modifier = Modifier.fillMaxWidth(),
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            label = { Text(stringResource(R.string.search_settings)) },
+            singleLine = true
+        )
+        if (settingSearch.isBlank() || stringResource(R.string.appearance).contains(settingSearch, ignoreCase = true) ||
+            stringResource(R.string.theme_system).contains(settingSearch, ignoreCase = true)
         ) {
-            ThemeMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = themeMode == mode,
-                    onClick = { onThemeModeChanged(mode) },
-                    label = {
-                        Text(stringResource(when (mode) {
-                            ThemeMode.SYSTEM -> R.string.theme_system
-                            ThemeMode.DARK -> R.string.theme_dark
-                            ThemeMode.LIGHT -> R.string.theme_light
-                            ThemeMode.AMOLED -> R.string.theme_amoled
-                            ThemeMode.DYNAMIC -> R.string.theme_dynamic
-                        }))
-                    }
-                )
+            Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleLarge)
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ThemeMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = themeMode == mode,
+                        onClick = { onThemeModeChanged(mode) },
+                        label = {
+                            Text(stringResource(when (mode) {
+                                ThemeMode.SYSTEM -> R.string.theme_system
+                                ThemeMode.DARK -> R.string.theme_dark
+                                ThemeMode.LIGHT -> R.string.theme_light
+                                ThemeMode.AMOLED -> R.string.theme_amoled
+                                ThemeMode.DYNAMIC -> R.string.theme_dynamic
+                            }))
+                        }
+                    )
+                }
             }
-        }
-        Text(stringResource(R.string.accent_color), style = MaterialTheme.typography.titleMedium)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                FilterChip(
-                    selected = accentIndex == -1,
-                    onClick = { onAccentChanged(-1) },
-                    label = { Text(stringResource(R.string.accent_default)) }
-                )
-            }
-            itemsIndexed(accentColors) { index, color ->
-                FilterChip(
-                    selected = accentIndex == index,
-                    onClick = { onAccentChanged(index) },
-                    label = { Text("●") },
-                    leadingIcon = {
-                        Icon(Icons.Default.Favorite, contentDescription = null, tint = color)
-                    }
-                )
+            Text(stringResource(R.string.accent_color), style = MaterialTheme.typography.titleMedium)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(
+                        selected = accentIndex == -1,
+                        onClick = { onAccentChanged(-1) },
+                        label = { Text(stringResource(R.string.accent_default)) }
+                    )
+                }
+                itemsIndexed(accentColors) { index, color ->
+                    FilterChip(
+                        selected = accentIndex == index,
+                        onClick = { onAccentChanged(index) },
+                        label = { Text("●") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Favorite, contentDescription = null, tint = color)
+                        }
+                    )
+                }
             }
         }
         Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium)

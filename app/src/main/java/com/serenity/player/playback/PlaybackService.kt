@@ -42,6 +42,7 @@ class PlaybackService : Service() {
     private var sleepTimerDeadlineMs: Long? = null
     private var sleepTimerFadeDurationMs = 0L
     private var sleepTimerStartVolume = 1f
+    private var queueItems: List<MediaEntity> = emptyList()
     private val sleepTimer = object : Runnable {
         override fun run() {
             val remaining = (sleepTimerDeadlineMs ?: return) - SystemClock.elapsedRealtime()
@@ -128,6 +129,7 @@ class PlaybackService : Service() {
 
     fun playQueue(items: List<MediaEntity>, startIndex: Int) {
         if (items.isEmpty() || startIndex !in items.indices) return
+        queueItems = items
         val localizedResources = withAppLocale()
         val mediaItems = items.map { item ->
             MediaItem.Builder()
@@ -147,6 +149,49 @@ class PlaybackService : Service() {
         player.play()
         updateMetadata(items[startIndex])
         updateSession()
+    }
+
+    fun getQueue(): List<MediaEntity> = queueItems
+
+    fun playQueueIndex(index: Int) {
+        if (index in queueItems.indices) {
+            player.seekToDefaultPosition(index)
+            player.play()
+        }
+    }
+
+    fun removeQueueItem(index: Int) {
+        if (index !in queueItems.indices) return
+        player.removeMediaItem(index)
+        queueItems = queueItems.toMutableList().also { it.removeAt(index) }
+    }
+
+    fun moveQueueItem(fromIndex: Int, toIndex: Int) {
+        if (fromIndex !in queueItems.indices || toIndex !in queueItems.indices) return
+        player.moveMediaItem(fromIndex, toIndex)
+        queueItems = queueItems.toMutableList().also { it.add(toIndex, it.removeAt(fromIndex)) }
+    }
+
+    fun clearQueueKeepCurrent() {
+        val currentIndex = player.currentMediaItemIndex
+        if (currentIndex < 0) return
+        val current = queueItems.getOrNull(currentIndex) ?: return
+        player.setMediaItem(
+            MediaItem.Builder()
+                .setMediaId(current.id)
+                .setUri(current.filePath)
+                .setMediaMetadata(
+                    com.google.android.exoplayer2.MediaMetadata.Builder()
+                        .setTitle(current.displayTitle)
+                        .setArtist(current.displayArtist)
+                        .setAlbumTitle(current.displayAlbum)
+                        .build()
+                )
+                .build(),
+            player.currentPosition
+        )
+        player.prepare()
+        queueItems = listOf(current)
     }
 
     fun setSilenceSkippingEnabled(enabled: Boolean) {
