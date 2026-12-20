@@ -99,6 +99,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.unit.dp
@@ -161,6 +164,9 @@ internal fun SerenityApp(
     var waveformBar by remember { mutableStateOf(preferences.getBoolean("waveform_seekbar", true)) }
     var showRemaining by remember { mutableStateOf(preferences.getBoolean("show_remaining", true)) }
     var keepScreenOn by remember { mutableStateOf(preferences.getBoolean("keep_screen_on", false)) }
+    var fontScaleIndex by remember {
+        mutableIntStateOf(preferences.getInt("font_scale_index", 1).coerceIn(0, fontScales.lastIndex))
+    }
     val player: ExoPlayer? = service?.player
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -292,6 +298,10 @@ internal fun SerenityApp(
             surface = Color(0xFFFFFDF7)
         )
     }
+    val baseDensity = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(baseDensity.density, baseDensity.fontScale * fontScales[fontScaleIndex])
+    ) {
     MaterialTheme(colorScheme = colors) {
         val activityWindow = (context as? Activity)?.window
         val hostView = LocalView.current
@@ -612,6 +622,11 @@ internal fun SerenityApp(
                             showRemaining = it
                             preferences.edit().putBoolean("show_remaining", it).apply()
                         },
+                        fontScaleIndex = fontScaleIndex,
+                        onFontScaleChanged = {
+                            fontScaleIndex = it
+                            preferences.edit().putInt("font_scale_index", it).apply()
+                        },
                         keepScreenOn = keepScreenOn,
                         onKeepScreenOnChanged = {
                             keepScreenOn = it
@@ -655,5 +670,6 @@ internal fun SerenityApp(
                 onClear = { service?.clearQueueKeepCurrent() }
             )
         }
+    }
     }
 }

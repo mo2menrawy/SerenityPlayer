@@ -16,3 +16,4 @@ internal val accentColors = listOf(
     Color(0xFFFFC46B), Color(0xFF75D6A4), Color(0xFF5FD5CE), Color(0xFFFF9278)
 )
 internal enum class SettingsPage { HOME, APPEARANCE, PLAYER, PLAYBACK, LIBRARY, ABOUT }
+internal val fontScales = listOf(0.9f, 1f, 1.15f, 1.3f)

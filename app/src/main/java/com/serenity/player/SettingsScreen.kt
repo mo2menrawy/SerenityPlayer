@@ -131,6 +131,7 @@ private val settingEntries = listOf(
     SettingEntry(SettingsPage.APPEARANCE, R.string.appearance, R.string.settings_appearance_summary),
     SettingEntry(SettingsPage.APPEARANCE, R.string.accent_color, R.string.settings_appearance_summary),
     SettingEntry(SettingsPage.APPEARANCE, R.string.language, R.string.settings_appearance_summary),
+    SettingEntry(SettingsPage.APPEARANCE, R.string.text_size, R.string.text_size_summary),
     SettingEntry(SettingsPage.PLAYER, R.string.waveform_seekbar, R.string.waveform_seekbar_summary),
     SettingEntry(SettingsPage.PLAYER, R.string.show_remaining_time, R.string.show_remaining_time_summary),
     SettingEntry(SettingsPage.PLAYER, R.string.keep_screen_on, R.string.keep_screen_on_summary),
@@ -155,7 +156,9 @@ internal fun SettingsScreen(
     showRemaining: Boolean,
     onShowRemainingChanged: (Boolean) -> Unit,
     keepScreenOn: Boolean,
-    onKeepScreenOnChanged: (Boolean) -> Unit
+    onKeepScreenOnChanged: (Boolean) -> Unit,
+    fontScaleIndex: Int,
+    onFontScaleChanged: (Int) -> Unit
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -266,6 +269,29 @@ internal fun SettingsScreen(
                             onClick = { onLanguageChanged("ar") },
                             label = { Text(stringResource(R.string.language_arabic)) }
                         )
+                    }
+                    Text(stringResource(R.string.text_size), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.text_size_summary),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            R.string.text_size_small,
+                            R.string.text_size_default,
+                            R.string.text_size_large,
+                            R.string.text_size_xlarge
+                        ).forEachIndexed { index, labelRes ->
+                            FilterChip(
+                                selected = fontScaleIndex == index,
+                                onClick = { onFontScaleChanged(index) },
+                                label = { Text(stringResource(labelRes)) }
+                            )
+                        }
                     }
                 }
                 SettingsPage.PLAYER -> {
