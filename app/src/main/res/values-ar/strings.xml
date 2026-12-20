@@ -96,4 +96,20 @@
         <item quantity="many">%d مقطعًا</item>
         <item quantity="other">%d مقطع</item>
     </plurals>
+    <string name="settings_back">رجوع</string>
+    <string name="settings_no_results">لا توجد إعدادات مطابقة</string>
+    <string name="settings_player">المشغّل</string>
+    <string name="settings_library">المكتبة</string>
+    <string name="settings_about">حول</string>
+    <string name="settings_appearance_summary">الثيم والألوان واللغة</string>
+    <string name="settings_player_summary">شريط التقدم وعرض الوقت والشاشة</string>
+    <string name="settings_playback_summary">تخطي الصمت</string>
+    <string name="settings_library_summary">فحص موسيقاك وتحديثها</string>
+    <string name="settings_about_summary">الإصدار ومعلومات التطبيق</string>
+    <string name="waveform_seekbar">شريط تقدم موجي</string>
+    <string name="waveform_seekbar_summary">موجة زخرفية لكل مقطع. التقديم دقيق دائماً. أطفئه للحصول على شريط عادي.</string>
+    <string name="show_remaining_time">إظهار الوقت المتبقي</string>
+    <string name="show_remaining_time_summary">يعرض الوقت المتبقي بدل المدة الكلية</string>
+    <string name="keep_screen_on">إبقاء الشاشة مضاءة في المشغّل</string>
+    <string name="keep_screen_on_summary">يمنع انطفاء الشاشة أثناء فتح المشغّل الكامل</string>
 </resources>
