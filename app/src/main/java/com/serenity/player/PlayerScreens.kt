@@ -122,6 +122,7 @@ internal fun MiniPlayer(
     playing: Boolean,
     position: Float,
     duration: Float,
+    useWaveform: Boolean,
     onClick: () -> Unit,
     onToggle: () -> Unit,
     onSeek: (Float) -> Unit
@@ -178,21 +179,37 @@ internal fun MiniPlayer(
                 }
             }
             if (duration > 0) {
-                WaveformSeekBar(
-                    seed = track.id,
-                    value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
-                    onValueChange = {
-                        seeking = true
-                        seekPreview = it
-                    },
-                    onValueChangeFinished = {
-                        onSeek(seekPreview)
-                        seeking = false
-                    },
-                    valueRange = 0f..duration,
-                    barCount = 48,
-                    modifier = Modifier.fillMaxWidth().height(30.dp)
-                )
+                if (useWaveform) {
+                    WaveformSeekBar(
+                        seed = track.id,
+                        value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
+                        onValueChange = {
+                            seeking = true
+                            seekPreview = it
+                        },
+                        onValueChangeFinished = {
+                            onSeek(seekPreview)
+                            seeking = false
+                        },
+                        valueRange = 0f..duration,
+                        barCount = 48,
+                        modifier = Modifier.fillMaxWidth().height(30.dp)
+                    )
+                } else {
+                    Slider(
+                        value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
+                        onValueChange = {
+                            seeking = true
+                            seekPreview = it
+                        },
+                        onValueChangeFinished = {
+                            onSeek(seekPreview)
+                            seeking = false
+                        },
+                        valueRange = 0f..duration,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
         }
     }
@@ -201,6 +218,8 @@ internal fun MiniPlayer(
 @Composable
 internal fun NowPlaying(
     track: MediaEntity?,
+    useWaveform: Boolean,
+    showRemaining: Boolean,
     playing: Boolean,
     position: Float,
     duration: Float,
@@ -277,24 +296,43 @@ internal fun NowPlaying(
             }
         }
         if (duration > 0) {
-            WaveformSeekBar(
-                seed = track?.id.orEmpty(),
-                value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
-                onValueChange = {
-                    seeking = true
-                    seekPreview = it
-                },
-                onValueChangeFinished = {
-                    onSeek(seekPreview)
-                    seeking = false
-                },
-                valueRange = 0f..duration,
-                barCount = 64,
-                modifier = Modifier.fillMaxWidth().height(72.dp)
-            )
+            if (useWaveform) {
+                WaveformSeekBar(
+                    seed = track?.id.orEmpty(),
+                    value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
+                    onValueChange = {
+                        seeking = true
+                        seekPreview = it
+                    },
+                    onValueChangeFinished = {
+                        onSeek(seekPreview)
+                        seeking = false
+                    },
+                    valueRange = 0f..duration,
+                    barCount = 64,
+                    modifier = Modifier.fillMaxWidth().height(72.dp)
+                )
+            } else {
+                Slider(
+                    value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
+                    onValueChange = {
+                        seeking = true
+                        seekPreview = it
+                    },
+                    onValueChangeFinished = {
+                        onSeek(seekPreview)
+                        seeking = false
+                    },
+                    valueRange = 0f..duration,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(formatTime((if (seeking) seekPreview else position).toLong()))
-                Text("-${formatTime((duration - (if (seeking) seekPreview else position)).toLong())}")
+                Text(
+                    if (showRemaining) "-${formatTime((duration - (if (seeking) seekPreview else position)).toLong())}"
+                    else formatTime(duration.toLong())
+                )
             }
         }
         Row(

@@ -15,3 +15,4 @@ internal val accentColors = listOf(
     Color(0xFFD4B16F), Color(0xFF78B7FF), Color(0xFFEC8FD0),
     Color(0xFFFFC46B), Color(0xFF75D6A4), Color(0xFF5FD5CE), Color(0xFFFF9278)
 )
+internal enum class SettingsPage { HOME, APPEARANCE, PLAYER, PLAYBACK, LIBRARY, ABOUT }

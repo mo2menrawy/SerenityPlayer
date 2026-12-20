@@ -99,6 +99,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -157,6 +158,9 @@ internal fun SerenityApp(
     var accentIndex by remember {
         mutableIntStateOf(preferences.getInt("accent_index", -1).coerceIn(-1, accentColors.lastIndex))
     }
+    var waveformBar by remember { mutableStateOf(preferences.getBoolean("waveform_seekbar", true)) }
+    var showRemaining by remember { mutableStateOf(preferences.getBoolean("show_remaining", true)) }
+    var keepScreenOn by remember { mutableStateOf(preferences.getBoolean("keep_screen_on", false)) }
     val player: ExoPlayer? = service?.player
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -290,6 +294,8 @@ internal fun SerenityApp(
     }
     MaterialTheme(colorScheme = colors) {
         val activityWindow = (context as? Activity)?.window
+        val hostView = LocalView.current
+        SideEffect { hostView.keepScreenOn = keepScreenOn && showNowPlaying }
         SideEffect {
             activityWindow?.let { window ->
                 window.statusBarColor = colors.background.toArgb()
@@ -326,6 +332,7 @@ internal fun SerenityApp(
                             playing = isPlaying,
                             position = position,
                             duration = duration,
+                            useWaveform = waveformBar,
                             onClick = { showNowPlaying = true },
                             onToggle = { service?.togglePlayback() },
                             onSeek = { value -> player?.seekTo(value.toLong()) }
@@ -357,6 +364,8 @@ internal fun SerenityApp(
             if (showNowPlaying) {
                 NowPlaying(
                     track = currentTrack,
+                    useWaveform = waveformBar,
+                    showRemaining = showRemaining,
                     playing = isPlaying,
                     position = position,
                     duration = duration,
@@ -592,7 +601,22 @@ internal fun SerenityApp(
                             preferences.edit().putInt("accent_index", it).apply()
                         },
                         language = preferences.getString("language", "en") ?: "en",
-                        onLanguageChanged = onLanguageChanged
+                        onLanguageChanged = onLanguageChanged,
+                        waveformBar = waveformBar,
+                        onWaveformBarChanged = {
+                            waveformBar = it
+                            preferences.edit().putBoolean("waveform_seekbar", it).apply()
+                        },
+                        showRemaining = showRemaining,
+                        onShowRemainingChanged = {
+                            showRemaining = it
+                            preferences.edit().putBoolean("show_remaining", it).apply()
+                        },
+                        keepScreenOn = keepScreenOn,
+                        onKeepScreenOnChanged = {
+                            keepScreenOn = it
+                            preferences.edit().putBoolean("keep_screen_on", it).apply()
+                        }
                     )
                 }
             }

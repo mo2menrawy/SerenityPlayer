@@ -115,6 +115,29 @@ import com.serenity.player.ui.WaveformSeekBar
 import com.serenity.player.util.withAppLocale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.vector.ImageVector
+
+
+private data class SettingEntry(val page: SettingsPage, val titleRes: Int, val summaryRes: Int)
+
+private val settingEntries = listOf(
+    SettingEntry(SettingsPage.APPEARANCE, R.string.appearance, R.string.settings_appearance_summary),
+    SettingEntry(SettingsPage.APPEARANCE, R.string.accent_color, R.string.settings_appearance_summary),
+    SettingEntry(SettingsPage.APPEARANCE, R.string.language, R.string.settings_appearance_summary),
+    SettingEntry(SettingsPage.PLAYER, R.string.waveform_seekbar, R.string.waveform_seekbar_summary),
+    SettingEntry(SettingsPage.PLAYER, R.string.show_remaining_time, R.string.show_remaining_time_summary),
+    SettingEntry(SettingsPage.PLAYER, R.string.keep_screen_on, R.string.keep_screen_on_summary),
+    SettingEntry(SettingsPage.PLAYBACK, R.string.skip_silence, R.string.skip_silence_summary),
+    SettingEntry(SettingsPage.LIBRARY, R.string.rescan_library, R.string.settings_library_summary),
+    SettingEntry(SettingsPage.ABOUT, R.string.settings_about, R.string.settings_about_summary)
+)
 
 @Composable
 internal fun SettingsScreen(
@@ -126,88 +149,217 @@ internal fun SettingsScreen(
     accentIndex: Int,
     onAccentChanged: (Int) -> Unit,
     language: String,
-    onLanguageChanged: (String) -> Unit
+    onLanguageChanged: (String) -> Unit,
+    waveformBar: Boolean,
+    onWaveformBarChanged: (Boolean) -> Unit,
+    showRemaining: Boolean,
+    onShowRemainingChanged: (Boolean) -> Unit,
+    keepScreenOn: Boolean,
+    onKeepScreenOnChanged: (Boolean) -> Unit
 ) {
-    var settingSearch by remember { mutableStateOf("") }
+    var page by rememberSaveable { mutableStateOf(SettingsPage.HOME) }
+    var query by rememberSaveable { mutableStateOf("") }
+    BackHandler(enabled = page != SettingsPage.HOME) { page = SettingsPage.HOME }
+    val context = LocalContext.current
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        OutlinedTextField(
-            value = settingSearch,
-            onValueChange = { settingSearch = it },
-            modifier = Modifier.fillMaxWidth(),
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            label = { Text(stringResource(R.string.search_settings)) },
-            singleLine = true
+        if (page == SettingsPage.HOME) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                label = { Text(stringResource(R.string.search_settings)) },
+                singleLine = true
+            )
+            if (query.isBlank()) {
+                SettingsCard(Icons.Default.Palette, stringResource(R.string.appearance), stringResource(R.string.settings_appearance_summary)) { page = SettingsPage.APPEARANCE }
+                SettingsCard(Icons.Default.GraphicEq, stringResource(R.string.settings_player), stringResource(R.string.settings_player_summary)) { page = SettingsPage.PLAYER }
+                SettingsCard(Icons.Default.Tune, stringResource(R.string.playback), stringResource(R.string.settings_playback_summary)) { page = SettingsPage.PLAYBACK }
+                SettingsCard(Icons.Default.LibraryMusic, stringResource(R.string.settings_library), stringResource(R.string.settings_library_summary)) { page = SettingsPage.LIBRARY }
+                SettingsCard(Icons.Default.Info, stringResource(R.string.settings_about), stringResource(R.string.settings_about_summary)) { page = SettingsPage.ABOUT }
+            } else {
+                val matches = settingEntries.filter { entry ->
+                    context.getString(entry.titleRes).contains(query, ignoreCase = true) ||
+                        context.getString(entry.summaryRes).contains(query, ignoreCase = true)
+                }
+                if (matches.isEmpty()) {
+                    Text(stringResource(R.string.settings_no_results), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                matches.forEach { entry ->
+                    SettingsCard(null, stringResource(entry.titleRes), stringResource(entry.summaryRes)) {
+                        query = ""
+                        page = entry.page
+                    }
+                }
+            }
+        } else {
+            val pageTitle = when (page) {
+                SettingsPage.APPEARANCE -> R.string.appearance
+                SettingsPage.PLAYER -> R.string.settings_player
+                SettingsPage.PLAYBACK -> R.string.playback
+                SettingsPage.LIBRARY -> R.string.settings_library
+                SettingsPage.ABOUT -> R.string.settings_about
+                SettingsPage.HOME -> R.string.settings
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { page = SettingsPage.HOME }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.settings_back))
+                }
+                Text(stringResource(pageTitle), style = MaterialTheme.typography.titleLarge)
+            }
+            when (page) {
+                SettingsPage.HOME -> Unit
+                SettingsPage.APPEARANCE -> {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = themeMode == mode,
+                                onClick = { onThemeModeChanged(mode) },
+                                label = {
+                                    Text(stringResource(when (mode) {
+                                        ThemeMode.SYSTEM -> R.string.theme_system
+                                        ThemeMode.DARK -> R.string.theme_dark
+                                        ThemeMode.LIGHT -> R.string.theme_light
+                                        ThemeMode.AMOLED -> R.string.theme_amoled
+                                        ThemeMode.DYNAMIC -> R.string.theme_dynamic
+                                    }))
+                                }
+                            )
+                        }
+                    }
+                    Text(stringResource(R.string.accent_color), style = MaterialTheme.typography.titleMedium)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(
+                                selected = accentIndex == -1,
+                                onClick = { onAccentChanged(-1) },
+                                label = { Text(stringResource(R.string.accent_default)) }
+                            )
+                        }
+                        itemsIndexed(accentColors) { index, color ->
+                            FilterChip(
+                                selected = accentIndex == index,
+                                onClick = { onAccentChanged(index) },
+                                label = { Text("●") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Favorite, contentDescription = null, tint = color)
+                                }
+                            )
+                        }
+                    }
+                    Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = language == "en",
+                            onClick = { onLanguageChanged("en") },
+                            label = { Text(stringResource(R.string.language_english)) }
+                        )
+                        FilterChip(
+                            selected = language == "ar",
+                            onClick = { onLanguageChanged("ar") },
+                            label = { Text(stringResource(R.string.language_arabic)) }
+                        )
+                    }
+                }
+                SettingsPage.PLAYER -> {
+                    SettingSwitchRow(
+                        stringResource(R.string.waveform_seekbar),
+                        stringResource(R.string.waveform_seekbar_summary),
+                        waveformBar,
+                        onWaveformBarChanged
+                    )
+                    SettingSwitchRow(
+                        stringResource(R.string.show_remaining_time),
+                        stringResource(R.string.show_remaining_time_summary),
+                        showRemaining,
+                        onShowRemainingChanged
+                    )
+                    SettingSwitchRow(
+                        stringResource(R.string.keep_screen_on),
+                        stringResource(R.string.keep_screen_on_summary),
+                        keepScreenOn,
+                        onKeepScreenOnChanged
+                    )
+                }
+                SettingsPage.PLAYBACK -> {
+                    SettingSwitchRow(
+                        stringResource(R.string.skip_silence),
+                        stringResource(R.string.skip_silence_summary),
+                        silenceSkip,
+                        onSilenceSkipChanged
+                    )
+                }
+                SettingsPage.LIBRARY -> {
+                    Text(
+                        stringResource(R.string.settings_library_summary),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(onClick = onScan) { Text(stringResource(R.string.rescan_library)) }
+                }
+                SettingsPage.ABOUT -> {
+                    Text(stringResource(R.string.about_version), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(icon: ImageVector?, title: String, summary: String, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         )
-        if (settingSearch.isBlank() || stringResource(R.string.appearance).contains(settingSearch, ignoreCase = true) ||
-            stringResource(R.string.theme_system).contains(settingSearch, ignoreCase = true)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(stringResource(R.string.appearance), style = MaterialTheme.typography.titleLarge)
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ThemeMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = themeMode == mode,
-                        onClick = { onThemeModeChanged(mode) },
-                        label = {
-                            Text(stringResource(when (mode) {
-                                ThemeMode.SYSTEM -> R.string.theme_system
-                                ThemeMode.DARK -> R.string.theme_dark
-                                ThemeMode.LIGHT -> R.string.theme_light
-                                ThemeMode.AMOLED -> R.string.theme_amoled
-                                ThemeMode.DYNAMIC -> R.string.theme_dynamic
-                            }))
-                        }
-                    )
-                }
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
-            Text(stringResource(R.string.accent_color), style = MaterialTheme.typography.titleMedium)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FilterChip(
-                        selected = accentIndex == -1,
-                        onClick = { onAccentChanged(-1) },
-                        label = { Text(stringResource(R.string.accent_default)) }
-                    )
-                }
-                itemsIndexed(accentColors) { index, color ->
-                    FilterChip(
-                        selected = accentIndex == index,
-                        onClick = { onAccentChanged(index) },
-                        label = { Text("●") },
-                        leadingIcon = {
-                            Icon(Icons.Default.Favorite, contentDescription = null, tint = color)
-                        }
-                    )
-                }
-            }
-        }
-        Text(stringResource(R.string.language), style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = language == "en",
-                onClick = { onLanguageChanged("en") },
-                label = { Text(stringResource(R.string.language_english)) }
-            )
-            FilterChip(
-                selected = language == "ar",
-                onClick = { onLanguageChanged("ar") },
-                label = { Text(stringResource(R.string.language_arabic)) }
-            )
-        }
-        Text(stringResource(R.string.playback), style = MaterialTheme.typography.titleLarge)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.skip_silence))
-                Text(stringResource(R.string.skip_silence_summary), style = MaterialTheme.typography.bodySmall)
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            Switch(checked = silenceSkip, onCheckedChange = onSilenceSkipChanged)
         }
-        Button(onClick = onScan) { Text(stringResource(R.string.rescan_library)) }
-        Text(stringResource(R.string.about_version), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun SettingSwitchRow(
+    title: String,
+    summary: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
