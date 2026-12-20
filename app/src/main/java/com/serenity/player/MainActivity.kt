@@ -111,6 +111,7 @@ import com.serenity.player.data.MediaEntity
 import com.serenity.player.data.MediaRepository
 import com.serenity.player.data.PlaybackBookmark
 import com.serenity.player.playback.PlaybackService
+import com.serenity.player.ui.WaveformSeekBar
 import com.serenity.player.util.withAppLocale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1250,7 +1251,8 @@ private fun MiniPlayer(
                 }
             }
             if (duration > 0) {
-                Slider(
+                WaveformSeekBar(
+                    seed = track.id,
                     value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
                     onValueChange = {
                         seeking = true
@@ -1260,7 +1262,9 @@ private fun MiniPlayer(
                         onSeek(seekPreview)
                         seeking = false
                     },
-                    valueRange = 0f..duration
+                    valueRange = 0f..duration,
+                    barCount = 48,
+                    modifier = Modifier.fillMaxWidth().height(30.dp)
                 )
             }
         }
@@ -1346,7 +1350,8 @@ private fun NowPlaying(
             }
         }
         if (duration > 0) {
-            Slider(
+            WaveformSeekBar(
+                seed = track?.id.orEmpty(),
                 value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
                 onValueChange = {
                     seeking = true
@@ -1356,7 +1361,9 @@ private fun NowPlaying(
                     onSeek(seekPreview)
                     seeking = false
                 },
-                valueRange = 0f..duration
+                valueRange = 0f..duration,
+                barCount = 64,
+                modifier = Modifier.fillMaxWidth().height(72.dp)
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(formatTime((if (seeking) seekPreview else position).toLong()))
