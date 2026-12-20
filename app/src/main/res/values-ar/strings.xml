@@ -112,4 +112,10 @@
     <string name="show_remaining_time_summary">يعرض الوقت المتبقي بدل المدة الكلية</string>
     <string name="keep_screen_on">إبقاء الشاشة مضاءة في المشغّل</string>
     <string name="keep_screen_on_summary">يمنع انطفاء الشاشة أثناء فتح المشغّل الكامل</string>
+    <string name="text_size">حجم الخط</string>
+    <string name="text_size_summary">يكبّر النص أو يصغّره في التطبيق كله</string>
+    <string name="text_size_small">صغير</string>
+    <string name="text_size_default">افتراضي</string>
+    <string name="text_size_large">كبير</string>
+    <string name="text_size_xlarge">كبير جداً</string>
 </resources>
