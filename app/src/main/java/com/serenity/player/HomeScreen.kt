@@ -146,11 +146,11 @@ private fun VoiceContinueCard(
     playing: Boolean,
     onClick: () -> Unit
 ) {
-    val progress = remember(track.positionMs, track.durationMs) {
-        if (track.durationMs > 0L) (track.positionMs.toFloat() / track.durationMs).coerceIn(0f, 1f)
+    val progress = remember(track.playbackPosition, track.duration) {
+        if (track.duration > 0L) (track.playbackPosition.toFloat() / track.duration).coerceIn(0f, 1f)
         else 0f
     }
-    val remainingMs = (track.durationMs - track.positionMs).coerceAtLeast(0L)
+    val remainingMs = (track.duration - track.playbackPosition).coerceAtLeast(0L)
 
     Card(
         modifier = Modifier
@@ -272,8 +272,8 @@ internal fun HomeTrackSection(
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             itemsIndexed(tracks, key = { _, track -> track.id }) { _, track ->
-                val progress = if (track.durationMs > 0L) {
-                    (track.positionMs.toFloat() / track.durationMs).coerceIn(0f, 1f)
+                val progress = if (track.duration > 0L) {
+                    (track.playbackPosition.toFloat() / track.duration).coerceIn(0f, 1f)
                 } else 0f
                 Column(
                     modifier = Modifier
