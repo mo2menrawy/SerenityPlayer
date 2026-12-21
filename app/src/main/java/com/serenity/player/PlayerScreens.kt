@@ -144,11 +144,12 @@ internal fun MiniPlayer(
             }
             if (duration > 0f) {
                 Spacer(Modifier.height(6.dp))
-                val progress = ((if (seeking) seekPreview else position) / duration).coerceIn(0f, 1f)
+                val rawPos = if (seeking) seekPreview else position
+                val progress = (rawPos / duration).coerceIn(0f, 1f)
                 if (useWaveform) {
                     WaveformSeekBar(
                         seed = track.id,
-                        value = (if (seeking) seekPreview else position).coerceIn(0f, duration),
+                        value = rawPos.coerceIn(0f, duration),
                         onValueChange = {
                             seeking = true
                             seekPreview = it
@@ -211,9 +212,15 @@ internal fun NowPlaying(
         if (!seeking) seekPreview = position
     }
 
-    val activePos = (if (seeking) seekPreview else position).coerceIn(0f, duration.coerceAtLeast(0f))
-    val progressPct = if (duration > 0f) ((activePos / duration) * 100f).toInt().coerceIn(0, 100) else 0
-    val remainingMs = (duration - activePos).toLong().coerceAtLeast(0L)
+    val safeDuration = if (duration > 0f) duration else 0f
+    val rawActive = if (seeking) seekPreview else position
+    val activePos = rawActive.coerceIn(0f, safeDuration)
+    val progressPct = if (safeDuration > 0f) {
+        ((activePos / safeDuration) * 100f).toInt().coerceIn(0, 100)
+    } else {
+        0
+    }
+    val remainingMs = (safeDuration - activePos).toLong().coerceAtLeast(0L)
 
     Column(
         Modifier
@@ -257,3 +264,268 @@ internal fun NowPlaying(
         ) {
             Text(
                 text = track?.displayTitle ?: stringResource(R.string.nothing_playing),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = track?.displayArtist?.ifBlank { stringResource(R.string.unknown_artist) }.orEmpty(),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            track?.displayAlbum?.takeIf { it.isNotBlank() }?.let { album ->
+                Text(
+                    text = album,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        if (safeDuration > 0f) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (useWaveform) {
+                    WaveformSeekBar(
+                        seed = track?.id.orEmpty(),
+                        value = activePos,
+                        onValueChange = {
+                            seeking = true
+                            seekPreview = it
+                        },
+                        onValueChangeFinished = {
+                            onSeek(seekPreview)
+                            seeking = false
+                        },
+                        valueRange = 0f..safeDuration,
+                        barCount = 64,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(68.dp)
+                    )
+                } else {
+                    Slider(
+                        value = activePos,
+                        onValueChange = {
+                            seeking = true
+                            seekPreview = it
+                        },
+                        onValueChangeFinished = {
+                            onSeek(seekPreview)
+                            seeking = false
+                        },
+                        valueRange = 0f..safeDuration,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = formatTime(activePos.toLong()),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "$progressPct%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = if (showRemaining) "-${formatTime(remainingMs)}" else formatTime(safeDuration.toLong()),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            Surface(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clickable { onSeek((position - 10_000f).coerceAtLeast(0f)) },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.Replay10,
+                        contentDescription = stringResource(R.string.rewind_10),
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .size(96.dp)
+                    .clickable(onClick = onToggle),
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.primary
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = stringResource(R.string.play_pause),
+                        modifier = Modifier.size(44.dp),
+                        tint = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clickable {
+                        onSeek((position + 10_000f).coerceAtMost(if (safeDuration > 0f) safeDuration else Float.MAX_VALUE))
+                    },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.Forward10,
+                        contentDescription = stringResource(R.string.forward_10),
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+            }
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onAddBookmark, enabled = track != null) {
+                    Icon(
+                        Icons.Default.Bookmark,
+                        contentDescription = stringResource(R.string.add_bookmark),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+                IconButton(onClick = onShowBookmarks, enabled = bookmarkCount > 0) {
+                    Text(
+                        text = bookmarkCount.toString(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+                IconButton(onClick = onSpeed) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.Speed,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            text = "${speed}x",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+                IconButton(onClick = onShowQueue) {
+                    Icon(
+                        Icons.Default.QueueMusic,
+                        contentDescription = stringResource(R.string.queue),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AssistChip(
+                onClick = onPrevious,
+                leadingIcon = { Icon(Icons.Default.SkipPrevious, contentDescription = null) },
+                label = { Text(stringResource(R.string.previous)) }
+            )
+            AssistChip(
+                onClick = onNext,
+                leadingIcon = { Icon(Icons.Default.SkipNext, contentDescription = null) },
+                label = { Text(stringResource(R.string.next)) }
+            )
+            AssistChip(
+                onClick = onShuffle,
+                label = { Text(stringResource(if (shuffle) R.string.shuffle_on else R.string.shuffle)) }
+            )
+            AssistChip(
+                onClick = onRepeat,
+                label = {
+                    Text(
+                        stringResource(
+                            when (repeatMode) {
+                                Player.REPEAT_MODE_ONE -> R.string.repeat_one
+                                Player.REPEAT_MODE_ALL -> R.string.repeat_all
+                                else -> R.string.repeat_off
+                            }
+                        )
+                    )
+                }
+            )
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.sleep_timer), style = MaterialTheme.typography.titleSmall)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AssistChip(onClick = { onSleepTimer(5 * 60_000L) }, label = { Text(stringResource(R.string.sleep_5)) })
+                    AssistChip(onClick = { onSleepTimer(15 * 60_000L) }, label = { Text(stringResource(R.string.sleep_15)) })
+                    AssistChip(onClick = { onSleepTimer(30 * 60_000L) }, label = { Text(stringResource(R.string.sleep_30)) })
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AssistChip(onClick = onSleepEndOfTrack, label = { Text(stringResource(R.string.end_of_track)) })
+                    AssistChip(onClick = onCancelSleepTimer, label = { Text(stringResource(R.string.cancel_timer)) })
+                }
+            }
+        }
+
+        if (sleepTimerRemainingMs > 0L) {
+            Text(
+                text = stringResource(R.string.sleep_timer_remaining, formatTime(sleepTimerRemainingMs)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
